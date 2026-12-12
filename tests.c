@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "src/main.c"
 #include <assert.h>
-static int current, denied;
+static int denied;
 static int fail_save;
 static cube_background_filter attached;
 static uint32_t interval;
@@ -22,11 +22,64 @@ static int32_t read_value(uint32_t o, uint8_t *b, uint32_t n, uint32_t *state) {
   b[1] = '0';
   return 2;
 }
-static int32_t layout(uint32_t owner, int32_t value) {
-  assert(owner == 33 && value >= -1 && value < 3);
-  if (value >= 0 && !denied)
-    current = value;
-  return current;
+static cube_grid_model live;
+static int flags, legacy_enabled;
+static int32_t register_grid(uint32_t owner, const float *tables,
+                             cube_grid_model model) {
+  assert(owner == 33 && !(model && tables));
+  if (denied)
+    return -5;
+
+  live = model;
+  if (tables) {
+    flags = (tables[85] == 256.0f ? 0 : 1) | (tables[43] == -46.0f ? 0 : 2) |
+            (tables[1] == 54.f ? 0 : 4);
+  } else
+    flags = model ? 8 : 0;
+  return 0;
+}
+static int32_t legacy(uint32_t o, uint32_t slot, uint8_t *v, uint32_t n) {
+  assert(o == 33);
+  if (!legacy_enabled)
+    return -2;
+  if (slot == 1 && n >= 1) {
+    *v = 3;
+    return 1;
+  }
+  if (slot == 2 && n >= 5 && legacy_enabled == 2) {
+    v[0] = 'H';
+    v[1] = 'C';
+    v[2] = 'B';
+    v[3] = '1';
+    v[4] = 1;
+    return 5;
+  }
+  return -2;
+}
+static unsigned rows;
+static uint32_t row(uint32_t parent, const char *name, const char *value,
+                    uint32_t action, uint32_t style) {
+  (void)parent;
+  assert(rows < 4 && action == 10 + rows && name == effects[rows] && !value);
+  assert(style == (CUBE_ROW_SWITCH | CUBE_ROW_AFTER(8) |
+                   ((flags & bits[rows]) ? CUBE_ROW_CHECKED : 0)));
+  rows++;
+  return 1;
+}
+static int32_t layout(uint32_t owner, int32_t x, uint32_t top) {
+  assert(owner == 33 && x == 11 && top == 2);
+  return 0;
+}
+static void check_rows(void) {
+  cube_preference_ui_v1 ui = {0};
+  cube_ui_v1 *u = (void *)&ui;
+  u->size = sizeof ui;
+  u->abi = 1;
+  u->owner = 33;
+  u->row = row;
+  ((cube_page_layout_ui_v1 *)(void *)u)->configure_page = layout;
+  rows = 0;
+  assert(!render(1, u) && rows == 4);
 }
 static void redraw(uint32_t owner) { assert(owner == 33); }
 static int32_t open_page(uint32_t owner, uint32_t p) {
@@ -46,8 +99,8 @@ static int32_t save(uint32_t o, const uint8_t *b, uint32_t n) {
   return fail_save ? -13 : 0;
 }
 int main(void) {
-  cube_model_host model = {0};
-#define service model.base
+  cube_grid_host model = {0};
+#define service model.base.base
   cube_settings_host_v1 *s =
       &service.overlay.surface.base.base.input.terminal.settings;
   cube_host_v1 *h = &s->display.calendar.host;
@@ -63,16 +116,34 @@ int main(void) {
   assert(activate(h) < 0);
   h->size = sizeof(model);
   assert(activate(h) < 0);
-  service.overlay.surface.launcher = layout;
+  model.grid = register_grid;
+  model.legacy_slot = legacy;
   service.background = bind;
   assert(!activate(h) && !event(0, 1));
-  for (unsigned i = 0; i < 3; i++) {
-    assert(!event(1, 10 + i));
-    assert(!failed && current == order[i]);
+  assert(flags == 7 && !live);
+  check_rows();
+  assert(!event(1, 10) && live && flags == 8);
+  check_rows();
+  cube_grid_frame f = {0};
+  live(CUBE_GRID_FRAME, 0, 0, 0, &f);
+  assert(f.visible && f.x == 168 && f.y == 240);
+  live(CUBE_GRID_PRESS, 0, 168, 240, NULL);
+  assert(live(CUBE_GRID_DRAG, 50, 45, 30, NULL));
+  live(CUBE_GRID_RELEASE, 0, 0, 0, NULL);
+  assert(!live(CUBE_GRID_CLICKABLE, 0, 0, 0, NULL));
+  assert(!event(1, 10) && !live && !flags);
+  assert(!event(1, 10) && live);
+  for (int i = 0; i < 3; i++) {
+    assert(!event(1, 11 + i) && !live && flags == ((2 << i) - 1));
+    check_rows();
   }
+  fail_save = 1;
+  assert(!event(1, 10) && failed && flags == 7 && cfg[GRID] == 7);
+  fail_save = 0;
   denied = 1;
-  assert(!event(1, 10) && failed && current == 1);
-  assert(event(1, 13) < 0);
+  assert(!event(1, 12) && failed && flags == 7 && cfg[GRID] == 7);
+  denied = 0;
+  assert(event(1, 14) < 0);
   assert(!event(2, 11) && attached && interval == 500);
   static uint8_t pixels[84 * 120 * 4];
   assert(attached(pixels, 84, 121) < 0);
@@ -101,5 +172,11 @@ int main(void) {
   assert(cfg[INTENSITY] == 12 && cfg[PERIOD] == 500 && cfg[TINT] == 0);
   bvp[4]++;
   assert(appearance_import(bvp, sizeof bvp, cfg + INTENSITY) < 0);
-  assert(!stop() && !attached && event(1, 11) < 0);
+  assert(!stop() && !attached && event(1, 11) < 0 && !flags);
+  legacy_enabled = 1;
+  assert(!activate(h) && flags == 3);
+  assert(!stop() && !flags);
+  legacy_enabled = 2;
+  assert(!activate(h) && live && flags == 8);
+  assert(!stop() && !live && !flags);
 }

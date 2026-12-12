@@ -8,6 +8,9 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
     }
 }
 
+mod camera;
+mod desktop_scale;
+mod honeycomb_layout;
 mod params;
 mod pixels;
 use core::ptr;
