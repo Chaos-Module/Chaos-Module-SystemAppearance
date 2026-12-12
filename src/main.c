@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-#include "cube_development.h"
+#include "cube_theme.h"
 static const cube_surface_host *api;
 static const cube_grid_host *grid_host;
 static const cube_split_scene_host *scene;
@@ -125,11 +125,16 @@ static uint16_t read_grid(uint32_t owner) {
   return 7;
 }
 static int failed;
+static int theme(unsigned op, unsigned kind, unsigned value) {
+  const cube_theme_host *t = cube_theme(host);
+  return t ? t->theme(host->owner, op, kind, value, NULL) : -95;
+}
+static const uint8_t restart_bits[] = {2, 1, 4};
 static const char *title(uint32_t page) {
-  static const char *const pages[] = {"系统美化", "应用列表设置",
-                                      "模糊模式", "模糊区域",
-                                      "模糊参数", "控制按钮样式"};
-  return page < 6 ? pages[page] : NULL;
+  static const char *const pages[] = {
+      "系统美化", "应用列表设置", "模糊模式",  "模糊区域",
+      "模糊参数", "控制按钮样式", "重启后设置"};
+  return page < 7 ? pages[page] : NULL;
 }
 static int apply(void) {
   uint32_t mask = cfg[MODE] ? (cfg[LAUNCHER] | (cfg[CONTROL] << 1) |
@@ -203,6 +208,12 @@ static int32_t activate(const cube_host_v1 *h) {
   if (n < 44)
     migrate(h->owner, n);
   host = h;
+  int restart = theme(THEME_RESTORE, THEME_SETTINGS, 0);
+  if (restart >= 0 && !(restart & 4)) {
+    cfg[MODE] = 0;
+    if (cfg[STYLE] == 1)
+      cfg[STYLE] = 0;
+  }
   if (apply()) {
     host = NULL;
     return -5;
@@ -227,11 +238,19 @@ static int32_t stop(void) {
   return 0;
 }
 static int32_t render(uint32_t p, const cube_ui_v1 *u) {
-  if (!host || p >= 6 ||
+  if (!host || p >= 7 ||
       cube_layout(u, host->owner, p == 1 || p == 5 ? 11 : (p ? 3 : 0),
                   p == 5 ? 5 : 2))
     return -22;
   if (!p) {
+    int fonts = theme(THEME_AVAILABLE, THEME_FONT, 0) > 0;
+    int icons = theme(THEME_AVAILABLE, THEME_ICONS, 0) > 0;
+    if (fonts || icons)
+      u->row(u->parent, "字体&图标", NULL, 0, CUBE_ROW_INFO | CUBE_ROW_HEADING);
+    if (fonts)
+      u->row(u->parent, "更换字体", NULL, 7, CUBE_ROW_LINK | CUBE_ROW_AFTER(6));
+    if (icons)
+      u->row(u->parent, "更换图标", NULL, 8, CUBE_ROW_LINK | CUBE_ROW_AFTER(6));
     u->row(u->parent, "启动器设置", NULL, 0, CUBE_ROW_INFO | CUBE_ROW_HEADING);
     u->row(u->parent, "应用列表设置", NULL, 1, CUBE_ROW_LINK);
     u->row(u->parent, "控制按钮样式", NULL, 5, CUBE_ROW_LINK);
@@ -239,6 +258,20 @@ static int32_t render(uint32_t p, const cube_ui_v1 *u) {
     u->row(u->parent, "模糊模式", NULL, 2, CUBE_ROW_LINK);
     u->row(u->parent, "模糊区域设置", NULL, 3, CUBE_ROW_LINK);
     u->row(u->parent, "模糊参数", NULL, 4, CUBE_ROW_LINK);
+    if (cube_theme(host)) {
+      u->row(u->parent, "其他", NULL, 0, CUBE_ROW_INFO | CUBE_ROW_HEADING);
+      u->row(u->parent, "重启后设置", "设置重启后的操作", 6, CUBE_ROW_LINK);
+    }
+  } else if (p == 6) {
+    static const char *const titles[] = {"恢复自定义图标", "恢复自定义字体",
+                                         "恢复模糊设定"};
+    int flags = theme(THEME_RESTORE, THEME_SETTINGS, 0);
+    if (flags < 0)
+      return flags;
+    for (int i = 0; i < 3; i++)
+      u->row(u->parent, titles[i], NULL, 91 + i,
+             CUBE_ROW_SWITCH | CUBE_ROW_AFTER(8) |
+                 (flags & restart_bits[i] ? CUBE_ROW_CHECKED : 0));
   } else if (p == 1) {
     for (int i = 0; i < 4; i++)
       u->row(u->parent, effects[i], NULL, 10 + i,
@@ -285,7 +318,16 @@ static int32_t event(uint32_t p, uint32_t action) {
   if (!host)
     return -13;
   failed = 0;
-  if (!p && action >= 1 && action <= 5)
+  if (!p && (action == 7 || action == 8))
+    return theme(THEME_OPEN, action - 6, 0);
+  if (p == 6 && action >= 91 && action <= 93) {
+    int flags = theme(THEME_RESTORE, THEME_SETTINGS, 0);
+    failed = flags < 0 || theme(THEME_SAVE_RESTORE, THEME_SETTINGS,
+                                flags ^ restart_bits[action - 91]) != 0;
+    host->redraw(host->owner);
+    return 0;
+  }
+  if (!p && action >= 1 && action <= 6)
     return host->open_page(host->owner, action);
   uint16_t old[COUNT];
   uint8_t text[16];
@@ -347,7 +389,7 @@ const cube_plugin_v1 cube_plugin = {sizeof(cube_plugin_v1),
                                     CUBE_DESCRIPTOR_MAGIC,
                                     1,
                                     "system_appearance",
-                                    6,
+                                    7,
                                     activate,
                                     stop,
                                     title,

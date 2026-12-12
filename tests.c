@@ -114,8 +114,22 @@ static int32_t save(uint32_t o, const uint8_t *b, uint32_t n) {
     ((uint8_t *)saved)[i] = b[i];
   return 0;
 }
+static unsigned restart = 7;
+static int32_t theme_stub(uint32_t owner, uint32_t op, uint32_t kind,
+                          uint32_t value, cube_theme_list *list) {
+  assert(owner == 33 && !list);
+  if (op == THEME_OPEN)
+    return kind == 1 ? 21 : 22;
+  assert(kind == THEME_SETTINGS);
+  if (op == THEME_RESTORE)
+    return restart;
+  assert(op == THEME_SAVE_RESTORE);
+  restart = value;
+  return 0;
+}
 int main(void) {
-  cube_split_scene_host split = {0};
+  cube_theme_host extended = {0};
+#define split extended.base
 #define model split.base.base
 #define service model.base.base.base
   cube_settings_host_v1 *s =
@@ -255,6 +269,14 @@ int main(void) {
   saved[BUTTON_PERIOD] = 99;
   assert(activate(h) == -22);
   saved[BUTTON_PERIOD] = 100;
+  extended.theme = theme_stub;
+  h->size = sizeof extended;
+  assert(!activate(h));
+  assert(event(0, 7) == 21 && event(0, 8) == 22);
+  assert(!event(6, 91) && restart == 5 && !event(6, 92) && restart == 4 &&
+         !event(6, 93) && restart == 0);
+  assert(!stop() && !activate(h) && !cfg[MODE] && !attached && !glass_filter &&
+         !stop());
   saved[GRID] = 9;
   assert(activate(h) == -22 && !live && !attached);
 }
