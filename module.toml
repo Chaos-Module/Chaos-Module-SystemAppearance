@@ -1,10 +1,10 @@
 schema = 1
 id = "system_appearance"
 name = "系统美化"
-version = "0.5.0"
+version = "0.6.0"
 license = "Apache-2.0"
 entry = "cube_plugin"
 sdk_abi = 1
-host_min_size = 220
+host_min_size = 232
 targets = ["p67-3.101.043"]
 capabilities = ["ui.cube.page_layout", "display.launcher"]

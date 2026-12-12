@@ -24,7 +24,7 @@ pub unsafe extern "C" fn appearance_import(data: *const u8, n: u32, out: *mut [u
     let Some(cfg) = params::decode(core::slice::from_raw_parts(data, n as usize)) else {
         return -22;
     };
-    out.write([0, 1, 7, 8, 9, 10, 11, 12, 13, 5].map(|i| cfg[i] as u16));
+    out.write([0, 1, 7, 8, 9, 10, 11, 12, 13, 20].map(|i| cfg[i] as u16));
     0
 }
 // Compact in-place into BGR and expand in reverse after the old two-pass job.
@@ -80,7 +80,7 @@ pub unsafe extern "C" fn appearance_filter(
 pub unsafe extern "C" fn appearance_import_glass(
     data: *const u8,
     n: u32,
-    out: *mut [u16; 4],
+    out: *mut [u16; 11],
 ) -> i32 {
     if n > 47 || data.is_null() || out.is_null() {
         return -22;
@@ -88,6 +88,6 @@ pub unsafe extern "C" fn appearance_import_glass(
     let Some(cfg) = params::decode(core::slice::from_raw_parts(data, n as usize)) else {
         return -22;
     };
-    out.write([6, 2, 3, 4].map(|i| cfg[i] as u16));
+    out.write([6, 2, 3, 4, 14, 15, 16, 17, 18, 19, 5].map(|i| cfg[i] as u16));
     0
 }

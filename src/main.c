@@ -2,7 +2,7 @@
 #include "cube_development.h"
 static const cube_surface_host *api;
 static const cube_grid_host *grid_host;
-static const cube_scene_host *scene;
+static const cube_split_scene_host *scene;
 #define storage (api->base.base.input.terminal.settings)
 enum {
   MODE,
@@ -27,14 +27,21 @@ enum {
   BUTTON_LIGHT,
   BUTTON_OPACITY,
   STATE_OPACITY,
+  BUTTON_SAT,
+  BUTTON_CONTRAST,
+  BUTTON_RED,
+  BUTTON_GREEN,
+  BUTTON_BLUE,
+  BUTTON_TINT,
+  BUTTON_PERIOD,
   COUNT
 };
-static const uint16_t defaults[COUNT] = {0, 1, 12, 70,  100, 100, 100, 0,
-                                         0, 0, 0,  500, 7,   0,   1,   1,
-                                         1, 0, 12, 31,  75,  38};
-static const uint16_t limits[COUNT] = {3,   1,   40,  200,  100, 200, 200, 255,
-                                       255, 255, 100, 5000, 8,   1,   1,   1,
-                                       1,   2,   40,  200,  100, 100};
+static const uint16_t defaults[COUNT] = {
+    0, 1, 12, 70, 100, 100, 100, 0,  0,   0, 0, 500, 7, 1,  1,
+    1, 0, 0,  12, 31,  75,  38,  75, 100, 0, 0, 0,   0, 500};
+static const uint16_t limits[COUNT] = {
+    3, 1, 40, 200, 100, 200, 200, 255, 255, 255, 100, 5000, 8,   1,   1,
+    1, 1, 2,  40,  200, 100, 100, 200, 200, 255, 255, 255,  100, 5000};
 static uint16_t cfg[COUNT];
 extern int32_t appearance_import(const uint8_t *, uint32_t, uint16_t *);
 extern int32_t appearance_filter(uint8_t *, uint32_t, uint32_t,
@@ -43,18 +50,18 @@ static int32_t filter(uint8_t *pixels, uint32_t w, uint32_t h) {
   return appearance_filter(pixels, w, h, cfg);
 }
 static int32_t button_filter(uint8_t *pixels, uint32_t w, uint32_t h) {
-  uint16_t params[12] = {1,
-                         1,
-                         cfg[BUTTON_RADIUS],
-                         cfg[BUTTON_LIGHT],
-                         cfg[BUTTON_OPACITY],
-                         75,
-                         100,
-                         0,
-                         0,
-                         0,
-                         0,
-                         500};
+  const uint16_t params[12] = {1,
+                               1,
+                               cfg[BUTTON_RADIUS],
+                               cfg[BUTTON_LIGHT],
+                               cfg[BUTTON_OPACITY],
+                               cfg[BUTTON_SAT],
+                               cfg[BUTTON_CONTRAST],
+                               cfg[BUTTON_RED],
+                               cfg[BUTTON_GREEN],
+                               cfg[BUTTON_BLUE],
+                               cfg[BUTTON_TINT],
+                               cfg[BUTTON_PERIOD]};
   return appearance_filter(pixels, w, h, params);
 }
 static const char *const modes[] = {"官方(关闭模糊)", "实时模糊", "静态背景",
@@ -64,19 +71,31 @@ static const char *const zones[] = {"通知列表", "启动器", "控制中心",
                                     "控制中心按钮", "小部件"};
 static const uint8_t fields[] = {NOTICE, LAUNCHER, CONTROL, GLASS, WIDGET};
 static const uint8_t params[] = {
-    INTENSITY,      BRIGHTNESS,    OPACITY, BUTTON_RADIUS, BUTTON_LIGHT,
-    BUTTON_OPACITY, STATE_OPACITY, SAT,     CONTRAST,      RED,
-    GREEN,          BLUE,          TINT,    PERIOD};
+    INTENSITY,       BRIGHTNESS,    OPACITY,      BUTTON_RADIUS, BUTTON_LIGHT,
+    BUTTON_OPACITY,  STATE_OPACITY, SAT,          CONTRAST,      RED,
+    GREEN,           BLUE,          TINT,         PERIOD,        BUTTON_SAT,
+    BUTTON_CONTRAST, BUTTON_RED,    BUTTON_GREEN, BUTTON_BLUE,   BUTTON_TINT,
+    BUTTON_PERIOD};
 static const char *const labels[] = {
-    "模糊强度", "背景亮度",     "背景不透明度",     "模糊强度",
-    "按钮亮度", "玻璃不透明度", "状态底色不透明度", "饱和度",
-    "对比度",   "染色红色",     "染色绿色",         "染色蓝色",
-    "染色比例", "背景采集间隔"};
+    "模糊强度",    "背景亮度",     "背景不透明度",     "模糊强度",
+    "按钮亮度",    "玻璃不透明度", "状态底色不透明度", "饱和度",
+    "对比度",      "染色红色",     "染色绿色",         "染色蓝色",
+    "染色比例",    "背景采集间隔", "饱和度",           "对比度",
+    "染色红色",    "染色绿色",     "染色蓝色",         "染色比例",
+    "按钮采集间隔"};
 static const char *const suffix[] = {
-    " (0-40)",   "% (0-200)", "% (0-100)", " (0-40)",      "% (0-200)",
-    "% (0-100)", "% (0-100)", "% (0-200)", "% (0-200)",    " (0-255)",
-    " (0-255)",  " (0-255)",  "% (0-100)", "ms (100-5000)"};
+    " (0-40)",      "% (0-200)", "% (0-100)", " (0-40)",       "% (0-200)",
+    "% (0-100)",    "% (0-100)", "% (0-200)", "% (0-200)",     " (0-255)",
+    " (0-255)",     " (0-255)",  "% (0-100)", "ms (100-5000)", "% (0-200)",
+    "% (0-200)",    " (0-255)",  " (0-255)",  " (0-255)",      "% (0-100)",
+    "ms (100-5000)"};
 #define PARAM_COUNT (sizeof params / sizeof *params)
+_Static_assert(PARAM_COUNT == 21 && sizeof labels == sizeof suffix &&
+                   sizeof labels / sizeof *labels == PARAM_COUNT,
+               "parameter UI");
+static int period_field(unsigned i) {
+  return i == PERIOD || i == BUTTON_PERIOD;
+}
 extern int32_t appearance_import_glass(const uint8_t *, uint32_t, uint16_t *);
 static const cube_host_v1 *host;
 static const char *const effects[] = {"蜂窝视图", "缩放同RW6", "排距同RW6",
@@ -123,11 +142,10 @@ static int apply(void) {
     fx |= 16;
   if (cfg[STYLE] == 1)
     fx |= 32;
-  return scene->scene(
-      host->owner, mask | fx,
-      (cfg[MODE] == 1 || ((fx & 32) && cfg[MODE] != 2)) ? cfg[PERIOD] : 0,
+  return scene->scene_split(
+      host->owner, mask | fx, cfg[MODE] == 1 ? cfg[PERIOD] : 0,
       mask && cfg[MODE] != 3 ? filter : NULL, (fx & 48) ? button_filter : NULL,
-      cfg[STATE_OPACITY]);
+      cfg[STATE_OPACITY], (fx & 48) && cfg[MODE] != 2 ? cfg[BUTTON_PERIOD] : 0);
 }
 static void migrate(uint32_t owner, int bytes) {
   uint8_t b[6];
@@ -152,25 +170,25 @@ static void migrate(uint32_t owner, int bytes) {
     cfg[GLASS] = b[0];
 }
 static int32_t activate(const cube_host_v1 *h) {
-  if (!cube_dev(h) || h->size < sizeof(cube_scene_host) || !h->open_page ||
-      !h->request_numeric || !h->read_input)
+  if (!cube_dev(h) || h->size < sizeof(cube_split_scene_host) ||
+      !h->open_page || !h->request_numeric || !h->read_input)
     return -71;
   const cube_surface_host *bridge = (const void *)h;
   scene = (const void *)h;
   grid_host = (const void *)h;
-  if (!grid_host->grid || !scene->scene)
+  if (!grid_host->grid || !scene->scene_split)
     return -95;
   api = bridge;
-  uint8_t raw[47];
+  uint8_t raw[sizeof cfg];
   int n = storage.read_config(h->owner, raw, sizeof raw);
-  if (n != -2 && n != 5 && n != 24 && n != 26 && n != sizeof cfg)
+  if (n != -2 && n != 5 && n != 24 && n != 26 && n != 44 && n != sizeof cfg)
     return -22;
   for (unsigned i = 0; i < COUNT; i++) {
-    cfg[i] = (n == sizeof cfg || ((n == 24 || n == 26) && i < (unsigned)n / 2))
+    cfg[i] = (n >= 24 && i < (unsigned)n / 2)
                  ? raw[2 * i] | ((uint16_t)raw[2 * i + 1] << 8)
              : n == 5 && i < 5 ? raw[i]
                                : defaults[i];
-    if (cfg[i] > limits[i] || (i == PERIOD && cfg[i] < 100))
+    if (cfg[i] > limits[i] || (period_field(i) && cfg[i] < 100))
       return -22;
   }
   if (n == -2) {
@@ -180,7 +198,9 @@ static int32_t activate(const cube_host_v1 *h) {
       appearance_import_glass(raw, len, cfg + BUTTON_RADIUS);
     }
   }
-  if (n != sizeof cfg)
+  if (n == 44)
+    cfg[BUTTON_PERIOD] = cfg[PERIOD];
+  if (n < 44)
     migrate(h->owner, n);
   host = h;
   if (apply()) {
@@ -188,7 +208,7 @@ static int32_t activate(const cube_host_v1 *h) {
     return -5;
   }
   if (set_grid(cfg[GRID])) {
-    scene->scene(host->owner, 0, 0, NULL, NULL, 0);
+    scene->scene_split(host->owner, 0, 0, NULL, NULL, 0, 0);
     host = NULL;
     return -16;
   }
@@ -196,7 +216,7 @@ static int32_t activate(const cube_host_v1 *h) {
   return 0;
 }
 static int32_t stop(void) {
-  if (host && scene->scene(host->owner, 0, 0, NULL, NULL, 0))
+  if (host && scene->scene_split(host->owner, 0, 0, NULL, NULL, 0, 0))
     return -16;
   if (host && set_grid(0)) {
     apply();
@@ -237,10 +257,13 @@ static int32_t render(uint32_t p, const cube_ui_v1 *u) {
                  (cfg[fields[i]] ? CUBE_ROW_CHECKED : 0));
   } else {
     for (unsigned i = 0; i < PARAM_COUNT; i++) {
-      if (i == 0 || i == 3 || i == 7)
+      if (i == 0 || i == 3 || i == 7 || i == 14)
         u->row(u->parent,
-               i == 0 ? "背景模糊" : (i == 3 ? "按钮模糊" : "高级参数"), NULL,
-               0, CUBE_ROW_INFO | CUBE_ROW_HEADING);
+               i == 0   ? "背景模糊"
+               : i == 3 ? "按钮模糊"
+               : i == 7 ? "背景调色"
+                        : "按钮调色",
+               NULL, 0, CUBE_ROW_INFO | CUBE_ROW_HEADING);
       uint8_t text[24];
       unsigned n = cube_format_u32(text, cfg[params[i]]);
       const char *end = suffix[i];
@@ -250,6 +273,8 @@ static int32_t render(uint32_t p, const cube_ui_v1 *u) {
       u->row(u->parent, labels[i], (const char *)text, 30 + i,
              CUBE_ROW_LINK | CUBE_ROW_AFTER(6));
     }
+    u->row(u->parent, "恢复背景默认参数", NULL, 53, CUBE_ROW_LINK);
+    u->row(u->parent, "恢复按钮默认参数", NULL, 54, CUBE_ROW_LINK);
     u->row(u->parent, "恢复默认参数", NULL, 55, CUBE_ROW_LINK);
   }
   if (failed)
@@ -287,13 +312,16 @@ static int32_t event(uint32_t p, uint32_t action) {
     if (state == CUBE_INPUT_CANCELLED)
       return 0;
     if (state != CUBE_INPUT_ACCEPTED || n < 1 || n > 4 ||
-        cube_input_u32(text, n, i == PERIOD ? 100 : 0, limits[i], &value))
+        cube_input_u32(text, n, period_field(i) ? 100 : 0, limits[i], &value))
       failed = 1;
     else
       cfg[i] = value;
-  } else if (p == 4 && action == 55) {
-    for (unsigned j = 0; j < PARAM_COUNT; j++)
-      cfg[params[j]] = defaults[params[j]];
+  } else if (p == 4 && action >= 53 && action <= 55) {
+    for (unsigned j = 0; j < PARAM_COUNT; j++) {
+      int button = params[j] >= BUTTON_RADIUS;
+      if (action == 55 || button == (action == 54))
+        cfg[params[j]] = defaults[params[j]];
+    }
   } else
     return -22;
   if (!failed) {

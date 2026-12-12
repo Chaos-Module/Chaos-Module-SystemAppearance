@@ -4,12 +4,13 @@
 static int denied;
 static int fail_save;
 static cube_background_filter attached;
-static uint32_t interval;
+static uint32_t interval, glass_interval;
 static uint32_t areas;
 static cube_background_filter glass_filter;
 static int32_t bind(uint32_t owner, uint32_t mask, uint32_t ms,
                     cube_background_filter fn, cube_background_filter buttons,
-                    uint32_t opacity) {
+                    uint32_t opacity, uint32_t glass_ms) {
+  glass_interval = glass_ms;
   assert(opacity <= 100);
   areas = mask;
   glass_filter = buttons;
@@ -114,7 +115,8 @@ static int32_t save(uint32_t o, const uint8_t *b, uint32_t n) {
   return 0;
 }
 int main(void) {
-  cube_scene_host model = {0};
+  cube_split_scene_host split = {0};
+#define model split.base.base
 #define service model.base.base.base
   cube_settings_host_v1 *s =
       &service.overlay.surface.base.base.input.terminal.settings;
@@ -133,7 +135,9 @@ int main(void) {
   assert(activate(h) < 0);
   model.base.grid = register_grid;
   model.base.legacy_slot = legacy;
-  model.scene = bind;
+  assert(activate(h) < 0);
+  h->size = sizeof(split);
+  split.scene_split = bind;
   assert(!activate(h) && !event(0, 1));
   assert(flags == 7 && !live);
   check_rows();
@@ -168,7 +172,18 @@ int main(void) {
          pixels[3] == 255);
   assert(!event(4, 30) && !event(4, 70) && cfg[INTENSITY] == 40);
   assert(!event(4, 55) && cfg[INTENSITY] == defaults[INTENSITY]);
-  assert(areas == 23 && glass_filter);
+  assert(areas == 15 && !glass_filter);
+  assert(!event(3, 20) && !event(3, 23) && areas == 23 && glass_filter);
+  cfg[BUTTON_TINT] = 100;
+  cfg[BUTTON_RED] = 239;
+  cfg[BUTTON_PERIOD] = 1300;
+  cfg[PERIOD] = 200;
+  assert(!apply() && interval == 200 && glass_interval == 1300);
+  assert(!glass_filter(pixels, 84, 120) && pixels[0] == 0 && pixels[2] == 239);
+  assert(!event(4, 53) && interval == 500 && glass_interval == 1300 &&
+         cfg[BUTTON_RED] == 239);
+  assert(!event(4, 54) && glass_interval == 500 && !cfg[BUTTON_RED]);
+  assert(!event(4, 90) && failed && cfg[BUTTON_PERIOD] == 500);
   assert(!event(3, 20) && areas == 31);
   assert(!event(3, 21) && areas == 30);
   assert(!event(3, 22) && areas == 28);
@@ -198,6 +213,18 @@ int main(void) {
     bvp[16] ^= bvp[i];
   assert(!appearance_import(bvp, sizeof bvp, cfg + INTENSITY));
   assert(cfg[INTENSITY] == 12 && cfg[PERIOD] == 500 && cfg[TINT] == 0);
+  uint8_t v3[47] = {'B', 'V', 'P', '3'};
+  v3[14] = 200;
+  v3[44] = 0xdc;
+  v3[45] = 5;
+  v3[36] = 221;
+  v3[46] = 0xa5;
+  for (unsigned i = 0; i < 46; i++)
+    v3[46] ^= v3[i];
+  assert(!appearance_import(v3, sizeof v3, cfg + INTENSITY));
+  assert(!appearance_import_glass(v3, sizeof v3, cfg + BUTTON_RADIUS));
+  assert(cfg[PERIOD] == 1500 && cfg[BUTTON_PERIOD] == 200 &&
+         cfg[BUTTON_RED] == 221);
   bvp[4]++;
   assert(appearance_import(bvp, sizeof bvp, cfg + INTENSITY) < 0);
   assert(!stop() && !attached && event(1, 11) < 0 && !flags);
@@ -219,6 +246,15 @@ int main(void) {
   saved_size = sizeof saved;
   assert(!activate(h) && flags == 2 && !cfg[LAUNCHER]);
   assert(attached && glass_filter && !interval && !stop());
+  saved_size = 44;
+  saved[PERIOD] = 800;
+  saved[NOTICE] = 0;
+  assert(!activate(h) && flags == 2 && !cfg[NOTICE]);
+  assert(cfg[BUTTON_PERIOD] == 800 && cfg[BUTTON_SAT] == 75 && !stop());
+  saved_size = sizeof saved;
+  saved[BUTTON_PERIOD] = 99;
+  assert(activate(h) == -22);
+  saved[BUTTON_PERIOD] = 100;
   saved[GRID] = 9;
   assert(activate(h) == -22 && !live && !attached);
 }
