@@ -5,14 +5,21 @@ static int denied;
 static int fail_save;
 static cube_background_filter attached;
 static uint32_t interval;
-static int32_t bind(uint32_t owner, cube_background_filter fn, uint32_t ms) {
+static uint32_t areas;
+static cube_background_filter glass_filter;
+static int32_t bind(uint32_t owner, uint32_t mask, uint32_t ms,
+                    cube_background_filter fn, cube_background_filter buttons,
+                    uint32_t opacity) {
+  assert(opacity <= 100);
+  areas = mask;
+  glass_filter = buttons;
   assert(owner == 33);
   attached = fn;
   interval = ms;
   return 0;
 }
 static int32_t numeric(uint32_t o, const uint8_t *b, uint32_t n, uint32_t a) {
-  assert(o == 33 && b && n && a == 40);
+  assert(o == 33 && b && n && a == 70);
   return 0;
 }
 static int32_t read_value(uint32_t o, uint8_t *b, uint32_t n, uint32_t *state) {
@@ -99,8 +106,8 @@ static int32_t save(uint32_t o, const uint8_t *b, uint32_t n) {
   return fail_save ? -13 : 0;
 }
 int main(void) {
-  cube_grid_host model = {0};
-#define service model.base.base
+  cube_scene_host model = {0};
+#define service model.base.base.base
   cube_settings_host_v1 *s =
       &service.overlay.surface.base.base.input.terminal.settings;
   cube_host_v1 *h = &s->display.calendar.host;
@@ -116,9 +123,9 @@ int main(void) {
   assert(activate(h) < 0);
   h->size = sizeof(model);
   assert(activate(h) < 0);
-  model.grid = register_grid;
-  model.legacy_slot = legacy;
-  service.background = bind;
+  model.base.grid = register_grid;
+  model.base.legacy_slot = legacy;
+  model.scene = bind;
   assert(!activate(h) && !event(0, 1));
   assert(flags == 7 && !live);
   check_rows();
@@ -151,10 +158,23 @@ int main(void) {
   assert(!attached(pixels, 84, 120));
   assert(pixels[0] > 0 && pixels[0] < 255 && pixels[4] > 0 && !pixels[1] &&
          pixels[3] == 255);
-  assert(!event(4, 30) && !event(4, 40) && cfg[INTENSITY] == 40);
+  assert(!event(4, 30) && !event(4, 70) && cfg[INTENSITY] == 40);
   assert(!event(4, 55) && cfg[INTENSITY] == defaults[INTENSITY]);
+  assert(areas == 23 && glass_filter);
+  assert(!event(3, 20) && areas == 31);
+  assert(!event(3, 21) && areas == 30);
+  assert(!event(3, 22) && areas == 28);
+  assert(!event(3, 23) && areas == 12 && !glass_filter);
+  assert(!event(3, 24) && areas == 8);
+  assert(!event(2, 13) && !attached && areas == 72);
+  assert(!event(5, 11) && glass_filter && areas == 104);
+  assert(!event(1, 10) && live);
+  assert(!event(5, 12) && !live && areas == 200);
+  assert(!event(1, 10) && live && areas == 72);
+  assert(!event(1, 11) && !live && areas == 200);
+  assert(!event(5, 10) && !event(2, 11) && areas == 8);
   assert(!event(3, 20) && !attached);
-  assert(!event(3, 20) && attached);
+  assert(!event(3, 21) && attached);
   fail_save = 1;
   assert(!event(2, 10) && failed && attached && cfg[MODE] == 1);
   fail_save = 0;

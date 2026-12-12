@@ -2,7 +2,7 @@
 #include "cube_development.h"
 static const cube_surface_host *api;
 static const cube_grid_host *grid_host;
-static const cube_background_host *background;
+static const cube_scene_host *scene;
 #define storage (api->base.base.input.terminal.settings)
 enum {
   MODE,
@@ -18,12 +18,23 @@ enum {
   TINT,
   PERIOD,
   GRID,
+  NOTICE,
+  CONTROL,
+  WIDGET,
+  GLASS,
+  STYLE,
+  BUTTON_RADIUS,
+  BUTTON_LIGHT,
+  BUTTON_OPACITY,
+  STATE_OPACITY,
   COUNT
 };
-static const uint16_t defaults[COUNT] = {0, 1, 12, 70, 100, 100, 100,
-                                         0, 0, 0,  0,  500, 7};
-static const uint16_t limits[COUNT] = {2,   1,   40,  200, 100,  200, 200,
-                                       255, 255, 255, 100, 5000, 8};
+static const uint16_t defaults[COUNT] = {0, 1, 12, 70,  100, 100, 100, 0,
+                                         0, 0, 0,  500, 7,   0,   1,   1,
+                                         1, 0, 12, 31,  75,  38};
+static const uint16_t limits[COUNT] = {3,   1,   40,  200,  100, 200, 200, 255,
+                                       255, 255, 100, 5000, 8,   1,   1,   1,
+                                       1,   2,   40,  200,  100, 100};
 static uint16_t cfg[COUNT];
 extern int32_t appearance_import(const uint8_t *, uint32_t, uint16_t *);
 extern int32_t appearance_filter(uint8_t *, uint32_t, uint32_t,
@@ -31,7 +42,42 @@ extern int32_t appearance_filter(uint8_t *, uint32_t, uint32_t,
 static int32_t filter(uint8_t *pixels, uint32_t w, uint32_t h) {
   return appearance_filter(pixels, w, h, cfg);
 }
-static const char *const modes[] = {"官方(关闭模糊)", "实时模糊", "静态背景"};
+static int32_t button_filter(uint8_t *pixels, uint32_t w, uint32_t h) {
+  uint16_t params[12] = {1,
+                         1,
+                         cfg[BUTTON_RADIUS],
+                         cfg[BUTTON_LIGHT],
+                         cfg[BUTTON_OPACITY],
+                         100,
+                         100,
+                         0,
+                         0,
+                         0,
+                         0,
+                         500};
+  return appearance_filter(pixels, w, h, params);
+}
+static const char *const modes[] = {"官方(关闭模糊)", "实时模糊", "静态背景",
+                                    "全透(非模糊)"};
+static const char *const styles[] = {"官方", "模糊", "s541同款按钮"};
+static const char *const zones[] = {"通知列表", "启动器", "控制中心",
+                                    "控制中心按钮", "小部件"};
+static const uint8_t fields[] = {NOTICE, LAUNCHER, CONTROL, GLASS, WIDGET};
+static const uint8_t params[] = {
+    INTENSITY,      BRIGHTNESS,    OPACITY, BUTTON_RADIUS, BUTTON_LIGHT,
+    BUTTON_OPACITY, STATE_OPACITY, SAT,     CONTRAST,      RED,
+    GREEN,          BLUE,          TINT,    PERIOD};
+static const char *const labels[] = {
+    "模糊强度", "背景亮度",     "背景不透明度",     "模糊强度",
+    "按钮亮度", "玻璃不透明度", "状态底色不透明度", "饱和度",
+    "对比度",   "染色红色",     "染色绿色",         "染色蓝色",
+    "染色比例", "背景采集间隔"};
+static const char *const suffix[] = {
+    " (0-40)",   "% (0-200)", "% (0-100)", " (0-40)",      "% (0-200)",
+    "% (0-100)", "% (0-100)", "% (0-200)", "% (0-200)",    " (0-255)",
+    " (0-255)",  " (0-255)",  "% (0-100)", "ms (100-5000)"};
+#define PARAM_COUNT (sizeof params / sizeof *params)
+extern int32_t appearance_import_glass(const uint8_t *, uint32_t, uint16_t *);
 static const cube_host_v1 *host;
 static const char *const effects[] = {"蜂窝视图", "缩放同RW6", "排距同RW6",
                                       "内缩同RW6"};
@@ -61,31 +107,62 @@ static uint16_t read_grid(uint32_t owner) {
 }
 static int failed;
 static const char *title(uint32_t page) {
-  static const char *const pages[] = {"系统美化", "应用列表设置", "模糊模式",
-                                      "模糊区域", "模糊参数"};
-  return page < 5 ? pages[page] : NULL;
+  static const char *const pages[] = {"系统美化", "应用列表设置",
+                                      "模糊模式", "模糊区域",
+                                      "模糊参数", "控制按钮样式"};
+  return page < 6 ? pages[page] : NULL;
 }
 static int apply(void) {
-  int enable = cfg[MODE] && cfg[LAUNCHER];
-  return background->background(host->owner, enable ? filter : NULL,
-                                enable && cfg[MODE] == 1 ? cfg[PERIOD] : 0);
+  uint32_t mask = cfg[MODE] ? (cfg[LAUNCHER] | (cfg[CONTROL] << 1) |
+                               (cfg[WIDGET] << 2) | (cfg[NOTICE] << 3))
+                            : 0;
+  uint32_t fx = cfg[STYLE] == 2 && cfg[GRID] != 8 ? 128 : 0;
+  if (cfg[MODE] == 3 && mask)
+    fx |= 64;
+  if (cfg[GLASS] && cfg[MODE] == 1)
+    fx |= 16;
+  if (cfg[STYLE] == 1)
+    fx |= 32;
+  return scene->scene(host->owner, mask | fx,
+                      (cfg[MODE] == 1 || (fx & 32)) ? cfg[PERIOD] : 0,
+                      mask && cfg[MODE] != 3 ? filter : NULL,
+                      (fx & 48) ? button_filter : NULL, cfg[STATE_OPACITY]);
+}
+static void migrate(uint32_t owner) {
+  uint8_t b[6];
+  cfg[GRID] = read_grid(owner);
+  if (!grid_host->legacy_slot)
+    return;
+  if (grid_host->legacy_slot(owner, 3, b, 1) == 1 && b[0] == 1)
+    cfg[STYLE] = 1;
+  if (grid_host->legacy_slot(owner, 4, b, 6) == 6 && b[0] == 'S' &&
+      b[1] == '5' && b[2] == '4' && b[3] == '1' && b[4] == 1 && b[5] < 3)
+    cfg[STYLE] = 2;
+  if (grid_host->legacy_slot(owner, 5, b, 1) == 1 && b[0] <= 15) {
+    cfg[LAUNCHER] = b[0] & 1;
+    cfg[CONTROL] = (b[0] >> 1) & 1;
+    cfg[WIDGET] = (b[0] >> 2) & 1;
+    cfg[NOTICE] = (b[0] >> 3) & 1;
+  }
+  if (grid_host->legacy_slot(owner, 6, b, 1) == 1 && b[0] <= 1)
+    cfg[GLASS] = b[0];
 }
 static int32_t activate(const cube_host_v1 *h) {
-  if (!cube_dev(h) || h->size < sizeof(cube_grid_host) || !h->open_page ||
+  if (!cube_dev(h) || h->size < sizeof(cube_scene_host) || !h->open_page ||
       !h->request_numeric || !h->read_input)
     return -71;
   const cube_surface_host *bridge = (const void *)h;
-  background = (const void *)h;
+  scene = (const void *)h;
   grid_host = (const void *)h;
-  if (!grid_host->grid || !background->background)
+  if (!grid_host->grid || !scene->scene)
     return -95;
   api = bridge;
   uint8_t raw[47];
   int n = storage.read_config(h->owner, raw, sizeof raw);
-  if (n != -2 && n != 5 && n != 24 && n != sizeof cfg)
+  if (n != -2 && n != 5 && n != 24 && n != 26 && n != sizeof cfg)
     return -22;
   for (unsigned i = 0; i < COUNT; i++) {
-    cfg[i] = (n == sizeof cfg || (n == 24 && i < GRID))
+    cfg[i] = (n == sizeof cfg || ((n == 24 || n == 26) && i < (unsigned)n / 2))
                  ? raw[2 * i] | ((uint16_t)raw[2 * i + 1] << 8)
              : n == 5 && i < 5 ? raw[i]
                                : defaults[i];
@@ -94,19 +171,20 @@ static int32_t activate(const cube_host_v1 *h) {
   }
   if (n == -2) {
     int len = cube_previous(h, raw, sizeof raw);
-    if (len > 0)
+    if (len > 0) {
       appearance_import(raw, len, cfg + INTENSITY);
+      appearance_import_glass(raw, len, cfg + BUTTON_RADIUS);
+    }
   }
   if (n != sizeof cfg)
-    cfg[GRID] = read_grid(h->owner);
+    migrate(h->owner);
   host = h;
-  if (cfg[MODE] && cfg[LAUNCHER] && apply()) {
+  if (apply()) {
     host = NULL;
     return -5;
   }
   if (set_grid(cfg[GRID])) {
-    if (cfg[MODE] && cfg[LAUNCHER])
-      background->background(host->owner, NULL, 0);
+    scene->scene(host->owner, 0, 0, NULL, NULL, 0);
     host = NULL;
     return -16;
   }
@@ -114,8 +192,7 @@ static int32_t activate(const cube_host_v1 *h) {
   return 0;
 }
 static int32_t stop(void) {
-  if (host && cfg[MODE] && cfg[LAUNCHER] &&
-      background->background(host->owner, NULL, 0))
+  if (host && scene->scene(host->owner, 0, 0, NULL, NULL, 0))
     return -16;
   if (host && set_grid(0)) {
     apply();
@@ -126,11 +203,14 @@ static int32_t stop(void) {
   return 0;
 }
 static int32_t render(uint32_t p, const cube_ui_v1 *u) {
-  if (!host || p >= 5 || cube_layout(u, host->owner, p == 1 ? 11 : 0, 2))
+  if (!host || p >= 6 ||
+      cube_layout(u, host->owner, p == 1 || p == 5 ? 11 : (p ? 3 : 0),
+                  p == 5 ? 5 : 2))
     return -22;
   if (!p) {
     u->row(u->parent, "启动器设置", NULL, 0, CUBE_ROW_INFO | CUBE_ROW_HEADING);
     u->row(u->parent, "应用列表设置", NULL, 1, CUBE_ROW_LINK);
+    u->row(u->parent, "控制按钮样式", NULL, 5, CUBE_ROW_LINK);
     u->row(u->parent, "背景模糊", NULL, 0, CUBE_ROW_INFO | CUBE_ROW_HEADING);
     u->row(u->parent, "模糊模式", NULL, 2, CUBE_ROW_LINK);
     u->row(u->parent, "模糊区域设置", NULL, 3, CUBE_ROW_LINK);
@@ -140,25 +220,25 @@ static int32_t render(uint32_t p, const cube_ui_v1 *u) {
       u->row(u->parent, effects[i], NULL, 10 + i,
              CUBE_ROW_SWITCH | CUBE_ROW_AFTER(8) |
                  (cfg[GRID] & bits[i] ? CUBE_ROW_CHECKED : 0));
-  } else if (p == 2) {
-    for (int i = 0; i < 3; i++)
-      u->row(u->parent, modes[i], NULL, 10 + i,
-             CUBE_ROW_RADIO | CUBE_ROW_AFTER(8) |
-                 (cfg[MODE] == i ? CUBE_ROW_CHECKED : 0));
+  } else if (p == 2 || p == 5) {
+    unsigned selected = cfg[p == 2 ? MODE : STYLE];
+    for (unsigned i = 0; i < (p == 2 ? 4u : 3u); i++)
+      u->row(u->parent, p == 2 ? modes[i] : styles[i], NULL, 10 + i,
+             CUBE_ROW_RADIO | CUBE_ROW_AFTER(10) |
+                 (i == selected ? CUBE_ROW_CHECKED : 0));
   } else if (p == 3) {
-    u->row(u->parent, "启动器", NULL, 20,
-           CUBE_ROW_SWITCH | (cfg[LAUNCHER] ? CUBE_ROW_CHECKED : 0));
+    for (int i = 0; i < 5; i++)
+      u->row(u->parent, zones[i], NULL, 20 + i,
+             CUBE_ROW_SWITCH | CUBE_ROW_AFTER(8) |
+                 (cfg[fields[i]] ? CUBE_ROW_CHECKED : 0));
   } else {
-    const char *labels[] = {
-        "模糊强度", "背景亮度", "背景不透明度", "饱和度",   "对比度",
-        "染色红色", "染色绿色", "染色蓝色",     "染色比例", "背景采集间隔"};
-    const char *suffix[] = {
-        " (0-40)",  "% (0-200)", "% (0-100)", "% (0-200)", "% (0-200)",
-        " (0-255)", " (0-255)",  " (0-255)",  "% (0-100)", "ms (100-5000)"};
-    u->row(u->parent, "背景模糊", NULL, 0, CUBE_ROW_INFO | CUBE_ROW_HEADING);
-    for (int i = 0; i < GRID - INTENSITY; i++) {
-      uint8_t text[20];
-      unsigned n = cube_format_u32(text, cfg[INTENSITY + i]);
+    for (unsigned i = 0; i < PARAM_COUNT; i++) {
+      if (i == 0 || i == 3 || i == 7)
+        u->row(u->parent,
+               i == 0 ? "背景模糊" : (i == 3 ? "按钮模糊" : "高级参数"), NULL,
+               0, CUBE_ROW_INFO | CUBE_ROW_HEADING);
+      uint8_t text[24];
+      unsigned n = cube_format_u32(text, cfg[params[i]]);
       const char *end = suffix[i];
       do {
         text[n++] = *end;
@@ -176,36 +256,28 @@ static int32_t event(uint32_t p, uint32_t action) {
   if (!host)
     return -13;
   failed = 0;
-  if (!p && action >= 1 && action <= 4)
+  if (!p && action >= 1 && action <= 5)
     return host->open_page(host->owner, action);
-  if (p == 1 && action >= 10 && action <= 13) {
-    const uint16_t previous = cfg[GRID], bit = bits[action - 10];
-    cfg[GRID] = bit == 8 ? (previous == 8 ? 0 : 8) : ((previous & 7) ^ bit);
-    if (set_grid(cfg[GRID])) {
-      cfg[GRID] = previous;
-      failed = 1;
-    } else if (storage.write_config(host->owner, (const uint8_t *)cfg,
-                                    sizeof cfg)) {
-      cfg[GRID] = previous;
-      set_grid(previous);
-      failed = 1;
-    }
-    host->redraw(host->owner);
-    return 0;
-  }
   uint16_t old[COUNT];
   uint8_t text[16];
   for (int j = 0; j < COUNT; j++)
     old[j] = cfg[j];
-  if (p == 2 && action >= 10 && action <= 12)
+  if (p == 1 && action >= 10 && action <= 13) {
+    uint16_t bit = bits[action - 10];
+    cfg[GRID] = bit == 8 ? (cfg[GRID] == 8 ? 0 : 8) : ((cfg[GRID] & 7) ^ bit);
+  } else if (p == 5 && action >= 10 && action <= 12) {
+    cfg[STYLE] = action - 10;
+    if (cfg[STYLE] == 2 && cfg[GRID] == 8)
+      cfg[GRID] = 0;
+  } else if (p == 2 && action >= 10 && action <= 13)
     cfg[MODE] = action - 10;
-  else if (p == 3 && action == 20)
-    cfg[LAUNCHER] = !cfg[LAUNCHER];
-  else if (p == 4 && action >= 30 && action <= 39) {
-    unsigned n = cube_format_u32(text, cfg[INTENSITY + action - 30]);
-    return host->request_numeric(host->owner, text, n, action + 10);
-  } else if (p == 4 && action >= 40 && action <= 49) {
-    unsigned i = INTENSITY + action - 40;
+  else if (p == 3 && action >= 20 && action <= 24)
+    cfg[fields[action - 20]] ^= 1;
+  else if (p == 4 && action >= 30 && action < 30 + PARAM_COUNT) {
+    unsigned n = cube_format_u32(text, cfg[params[action - 30]]);
+    return host->request_numeric(host->owner, text, n, action + 40);
+  } else if (p == 4 && action >= 70 && action < 70 + PARAM_COUNT) {
+    unsigned i = params[action - 70];
     uint32_t state = 0, value = 0;
     int n = host->read_input(host->owner, text, sizeof text, &state);
     if (state == CUBE_INPUT_CANCELLED)
@@ -216,18 +288,22 @@ static int32_t event(uint32_t p, uint32_t action) {
     else
       cfg[i] = value;
   } else if (p == 4 && action == 55) {
-    for (int j = INTENSITY; j < GRID; j++)
-      cfg[j] = defaults[j];
+    for (unsigned j = 0; j < PARAM_COUNT; j++)
+      cfg[params[j]] = defaults[params[j]];
   } else
     return -22;
   if (!failed) {
-    int bound = (old[MODE] && old[LAUNCHER]) || (cfg[MODE] && cfg[LAUNCHER]);
-    int rc = bound ? apply() : 0;
-    if (rc ||
+    int changed = old[GRID] != cfg[GRID];
+    int rc = changed ? set_grid(cfg[GRID]) : 0;
+    int repaint = p != 1 || cfg[STYLE] == 2;
+    int applied = !rc && (!repaint || !apply());
+    if (!applied ||
         storage.write_config(host->owner, (const uint8_t *)cfg, sizeof cfg)) {
       for (int j = 0; j < COUNT; j++)
         cfg[j] = old[j];
-      if (!rc && bound)
+      if (!rc && changed)
+        set_grid(cfg[GRID]);
+      if (applied && repaint)
         apply();
       failed = 1;
     }
@@ -239,7 +315,7 @@ const cube_plugin_v1 cube_plugin = {sizeof(cube_plugin_v1),
                                     CUBE_DESCRIPTOR_MAGIC,
                                     1,
                                     "system_appearance",
-                                    5,
+                                    6,
                                     activate,
                                     stop,
                                     title,

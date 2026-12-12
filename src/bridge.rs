@@ -75,3 +75,19 @@ pub unsafe extern "C" fn appearance_filter(
     }
     0
 }
+
+#[no_mangle]
+pub unsafe extern "C" fn appearance_import_glass(
+    data: *const u8,
+    n: u32,
+    out: *mut [u16; 4],
+) -> i32 {
+    if n > 47 || data.is_null() || out.is_null() {
+        return -22;
+    }
+    let Some(cfg) = params::decode(core::slice::from_raw_parts(data, n as usize)) else {
+        return -22;
+    };
+    out.write([6, 2, 3, 4].map(|i| cfg[i] as u16));
+    0
+}
