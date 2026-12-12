@@ -46,7 +46,8 @@ static int32_t save(uint32_t o, const uint8_t *b, uint32_t n) {
   return fail_save ? -13 : 0;
 }
 int main(void) {
-  cube_background_host service = {0};
+  cube_model_host model = {0};
+#define service model.base
   cube_settings_host_v1 *s =
       &service.overlay.surface.base.base.input.terminal.settings;
   cube_host_v1 *h = &s->display.calendar.host;
@@ -60,7 +61,7 @@ int main(void) {
   s->read_config = load;
   s->write_config = save;
   assert(activate(h) < 0);
-  h->size = sizeof(service);
+  h->size = sizeof(model);
   assert(activate(h) < 0);
   service.overlay.surface.launcher = layout;
   service.background = bind;
@@ -72,7 +73,7 @@ int main(void) {
   denied = 1;
   assert(!event(1, 10) && failed && current == 1);
   assert(event(1, 13) < 0);
-  assert(!event(2, 11) && attached && interval == 1500);
+  assert(!event(2, 11) && attached && interval == 500);
   static uint8_t pixels[84 * 120 * 4];
   assert(attached(pixels, 84, 121) < 0);
   pixels[0] = 255;
@@ -80,7 +81,7 @@ int main(void) {
   assert(pixels[0] > 0 && pixels[0] < 255 && pixels[4] > 0 && !pixels[1] &&
          pixels[3] == 255);
   assert(!event(4, 30) && !event(4, 40) && cfg[INTENSITY] == 40);
-  assert(!event(4, 33) && cfg[INTENSITY] == defaults[INTENSITY]);
+  assert(!event(4, 55) && cfg[INTENSITY] == defaults[INTENSITY]);
   assert(!event(3, 20) && !attached);
   assert(!event(3, 20) && attached);
   fail_save = 1;
@@ -89,5 +90,16 @@ int main(void) {
   assert(!event(2, 12) && attached && !interval);
   pixels[0] = 255;
   assert(!attached(pixels, 84, 120) && pixels[0] == 179);
+  cfg[TINT] = 100;
+  cfg[RED] = 251;
+  assert(!attached(pixels, 84, 120) && pixels[0] == 0 && pixels[2] == 251);
+  uint8_t bvp[17] = {'B', 'V', 'P', '1', 12, 0,   70, 0,  30,
+                     0,   75,  0,   38,  0,  244, 1,  165};
+  for (unsigned i = 0; i < 16; i++)
+    bvp[16] ^= bvp[i];
+  assert(!appearance_import(bvp, sizeof bvp, cfg + INTENSITY));
+  assert(cfg[INTENSITY] == 12 && cfg[PERIOD] == 500 && cfg[TINT] == 0);
+  bvp[4]++;
+  assert(appearance_import(bvp, sizeof bvp, cfg + INTENSITY) < 0);
   assert(!stop() && !attached && event(1, 11) < 0);
 }
