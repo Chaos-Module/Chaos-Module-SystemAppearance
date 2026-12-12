@@ -48,7 +48,7 @@ static int32_t button_filter(uint8_t *pixels, uint32_t w, uint32_t h) {
                          cfg[BUTTON_RADIUS],
                          cfg[BUTTON_LIGHT],
                          cfg[BUTTON_OPACITY],
-                         100,
+                         75,
                          100,
                          0,
                          0,
@@ -123,14 +123,17 @@ static int apply(void) {
     fx |= 16;
   if (cfg[STYLE] == 1)
     fx |= 32;
-  return scene->scene(host->owner, mask | fx,
-                      (cfg[MODE] == 1 || (fx & 32)) ? cfg[PERIOD] : 0,
-                      mask && cfg[MODE] != 3 ? filter : NULL,
-                      (fx & 48) ? button_filter : NULL, cfg[STATE_OPACITY]);
+  return scene->scene(
+      host->owner, mask | fx,
+      (cfg[MODE] == 1 || ((fx & 32) && cfg[MODE] != 2)) ? cfg[PERIOD] : 0,
+      mask && cfg[MODE] != 3 ? filter : NULL, (fx & 48) ? button_filter : NULL,
+      cfg[STATE_OPACITY]);
 }
-static void migrate(uint32_t owner) {
+static void migrate(uint32_t owner, int bytes) {
   uint8_t b[6];
-  cfg[GRID] = read_grid(owner);
+  // 0.4 already saved the selected grid in the thirteenth word.
+  if (bytes != 26)
+    cfg[GRID] = read_grid(owner);
   if (!grid_host->legacy_slot)
     return;
   if (grid_host->legacy_slot(owner, 3, b, 1) == 1 && b[0] == 1)
@@ -139,7 +142,8 @@ static void migrate(uint32_t owner) {
       b[1] == '5' && b[2] == '4' && b[3] == '1' && b[4] == 1 && b[5] < 3)
     cfg[STYLE] = 2;
   if (grid_host->legacy_slot(owner, 5, b, 1) == 1 && b[0] <= 15) {
-    cfg[LAUNCHER] = b[0] & 1;
+    if (bytes == -2)
+      cfg[LAUNCHER] = b[0] & 1;
     cfg[CONTROL] = (b[0] >> 1) & 1;
     cfg[WIDGET] = (b[0] >> 2) & 1;
     cfg[NOTICE] = (b[0] >> 3) & 1;
@@ -177,7 +181,7 @@ static int32_t activate(const cube_host_v1 *h) {
     }
   }
   if (n != sizeof cfg)
-    migrate(h->owner);
+    migrate(h->owner, n);
   host = h;
   if (apply()) {
     host = NULL;

@@ -49,6 +49,10 @@ static int32_t legacy(uint32_t o, uint32_t slot, uint8_t *v, uint32_t n) {
   assert(o == 33);
   if (!legacy_enabled)
     return -2;
+  if (slot == 5 && n >= 1) {
+    *v = 15;
+    return 1;
+  }
   if (slot == 1 && n >= 1) {
     *v = 3;
     return 1;
@@ -93,17 +97,21 @@ static int32_t open_page(uint32_t owner, uint32_t p) {
   assert(owner == 33 && p == 1);
   return 0;
 }
+static int saved_size = -2;
+static uint16_t saved[COUNT];
 static int32_t load(uint32_t o, uint8_t *b, uint32_t n) {
-  (void)o;
-  (void)b;
-  (void)n;
-  return -2;
+  assert(o == 33 && n >= sizeof saved);
+  for (int i = 0; i < saved_size; i++)
+    b[i] = ((const uint8_t *)saved)[i];
+  return saved_size;
 }
 static int32_t save(uint32_t o, const uint8_t *b, uint32_t n) {
-  (void)o;
-  (void)b;
-  (void)n;
-  return fail_save ? -13 : 0;
+  assert(o == 33 && n == sizeof saved);
+  if (fail_save)
+    return -13;
+  for (unsigned i = 0; i < n; i++)
+    ((uint8_t *)saved)[i] = b[i];
+  return 0;
 }
 int main(void) {
   cube_scene_host model = {0};
@@ -199,4 +207,18 @@ int main(void) {
   legacy_enabled = 2;
   assert(!activate(h) && live && flags == 8);
   assert(!stop() && !live && !flags);
+  saved_size = 26;
+  saved[GRID] = 4;
+  saved[LAUNCHER] = 0;
+  assert(!activate(h) && flags == 4 && !cfg[LAUNCHER] && cfg[NOTICE]);
+  assert(!stop());
+  saved_size = 24;
+  assert(!activate(h) && flags == 8 && !cfg[LAUNCHER]);
+  assert(!event(1, 12) && !event(2, 12) && !event(5, 11));
+  assert(attached && glass_filter && !interval && !stop());
+  saved_size = sizeof saved;
+  assert(!activate(h) && flags == 2 && !cfg[LAUNCHER]);
+  assert(attached && glass_filter && !interval && !stop());
+  saved[GRID] = 9;
+  assert(activate(h) == -22 && !live && !attached);
 }
