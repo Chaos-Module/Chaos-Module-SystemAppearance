@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Original Chaos authors. Reused by permission from WenHuaYiYang/Chaos-Module
-// at b2dcd6b9315552d5becce52a2181cc322f8f9a51, supervisor/src/background_pixels.rs (BlurJob with adjustable radius).
+// at b2dcd6b9315552d5becce52a2181cc322f8f9a51, supervisor/src/background_pixels.rs (BlurJob scheduling).
+// Sliding sums and edge treatment below are implemented for the Cube.
 //! 通透背景的独立像素处理，不借用或保存系统快照缓冲。
 
 pub const SOURCE_WIDTH: usize = 336;
@@ -44,7 +45,7 @@ impl BlurJob {
         destination: &mut [u8],
         scratch: &mut [u8],
         budget: usize,
-        radius:isize,
+        radius: isize,
     ) -> Result<usize, PixelError> {
         if destination.len() < PIXEL_BYTES {
             return Err(PixelError::Destination);
@@ -52,44 +53,30 @@ impl BlurJob {
         if scratch.len() < SCRATCH_BYTES {
             return Err(PixelError::Scratch);
         }
-        let radius=radius.clamp(1,10);
+        let radius = radius.clamp(1, 10);
         let mut processed = 0;
         while processed < budget.min(MAX_BATCH_LINES) && !self.is_done() {
-            if self.phase & 1 == 0 {
-                let y = self.line;
-                for x in 0..WIDTH {
-                    for channel in 0..CHANNELS {
-                        scratch[x * CHANNELS + channel] =
-                            destination[(y * WIDTH + x) * CHANNELS + channel];
-                    }
-                }
-                for x in 0..WIDTH {
-                    for channel in 0..CHANNELS {
-                        let mut sum = 0u32;
-                        for offset in -radius..=radius {
-                            let at = (x as isize + offset).clamp(0, WIDTH as isize - 1) as usize;
-                            sum += scratch[at * CHANNELS + channel] as u32;
-                        }
-                        destination[(y * WIDTH + x) * CHANNELS + channel] = (sum / (2*radius as u32+1)) as u8;
-                    }
-                }
+            let (start, stride, span) = if self.phase & 1 == 0 {
+                (self.line * WIDTH * CHANNELS, CHANNELS, WIDTH)
             } else {
-                let x = self.line;
-                for y in 0..HEIGHT {
-                    for channel in 0..CHANNELS {
-                        scratch[y * CHANNELS + channel] =
-                            destination[(y * WIDTH + x) * CHANNELS + channel];
-                    }
+                (self.line * CHANNELS, WIDTH * CHANNELS, HEIGHT)
+            };
+            // One scratch line. Each new pixel adds one sample and removes
+            // one sample regardless of the blur radius (including the edges).
+            let r = radius as usize;
+            for channel in 0..CHANNELS {
+                let base = start + channel;
+                for i in 0..span {
+                    scratch[i] = destination[base + i * stride];
                 }
-                for y in 0..HEIGHT {
-                    for channel in 0..CHANNELS {
-                        let mut sum = 0u32;
-                        for offset in -radius..=radius {
-                            let at = (y as isize + offset).clamp(0, HEIGHT as isize - 1) as usize;
-                            sum += scratch[at * CHANNELS + channel] as u32;
-                        }
-                        destination[(y * WIDTH + x) * CHANNELS + channel] = (sum / (2*radius as u32+1)) as u8;
-                    }
+                let mut total = (r as u32 + 1) * scratch[0] as u32;
+                for &sample in &scratch[1..=r] {
+                    total += sample as u32;
+                }
+                for i in 0..span {
+                    destination[base + i * stride] = (total / (2 * r as u32 + 1)) as u8;
+                    total -= scratch[i.saturating_sub(r)] as u32;
+                    total += scratch[(i + r + 1).min(span - 1)] as u32;
                 }
             }
             processed += 1;
