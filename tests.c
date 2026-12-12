@@ -2,6 +2,26 @@
 #include "src/main.c"
 #include <assert.h>
 static int current, denied;
+static int fail_save;
+static cube_background_filter attached;
+static uint32_t interval;
+static int32_t bind(uint32_t owner, cube_background_filter fn, uint32_t ms) {
+  assert(owner == 33);
+  attached = fn;
+  interval = ms;
+  return 0;
+}
+static int32_t numeric(uint32_t o, const uint8_t *b, uint32_t n, uint32_t a) {
+  assert(o == 33 && b && n && a == 40);
+  return 0;
+}
+static int32_t read_value(uint32_t o, uint8_t *b, uint32_t n, uint32_t *state) {
+  assert(o == 33 && n >= 2);
+  *state = CUBE_INPUT_ACCEPTED;
+  b[0] = '4';
+  b[1] = '0';
+  return 2;
+}
 static int32_t layout(uint32_t owner, int32_t value) {
   assert(owner == 33 && value >= -1 && value < 3);
   if (value >= 0 && !denied)
@@ -23,13 +43,16 @@ static int32_t save(uint32_t o, const uint8_t *b, uint32_t n) {
   (void)o;
   (void)b;
   (void)n;
-  return -13;
+  return fail_save ? -13 : 0;
 }
 int main(void) {
-  cube_surface_host service = {0};
-  cube_settings_host_v1 *s = &service.base.base.input.terminal.settings;
+  cube_background_host service = {0};
+  cube_settings_host_v1 *s =
+      &service.overlay.surface.base.base.input.terminal.settings;
   cube_host_v1 *h = &s->display.calendar.host;
-  h->size = sizeof(service.base);
+  h->size = sizeof(service.overlay);
+  h->request_numeric = numeric;
+  h->read_input = read_value;
   h->abi = 1;
   h->owner = 33;
   h->open_page = open_page;
@@ -39,7 +62,8 @@ int main(void) {
   assert(activate(h) < 0);
   h->size = sizeof(service);
   assert(activate(h) < 0);
-  service.launcher = layout;
+  service.overlay.surface.launcher = layout;
+  service.background = bind;
   assert(!activate(h) && !event(0, 1));
   for (unsigned i = 0; i < 3; i++) {
     assert(!event(1, 10 + i));
@@ -48,5 +72,22 @@ int main(void) {
   denied = 1;
   assert(!event(1, 10) && failed && current == 1);
   assert(event(1, 13) < 0);
-  assert(!stop() && event(1, 11) < 0);
+  assert(!event(2, 11) && attached && interval == 1500);
+  static uint8_t pixels[84 * 120 * 4];
+  assert(attached(pixels, 84, 121) < 0);
+  pixels[0] = 255;
+  assert(!attached(pixels, 84, 120));
+  assert(pixels[0] > 0 && pixels[0] < 255 && pixels[4] > 0 && !pixels[1] &&
+         pixels[3] == 255);
+  assert(!event(4, 30) && !event(4, 40) && cfg[INTENSITY] == 40);
+  assert(!event(4, 33) && cfg[INTENSITY] == defaults[INTENSITY]);
+  assert(!event(3, 20) && !attached);
+  assert(!event(3, 20) && attached);
+  fail_save = 1;
+  assert(!event(2, 10) && failed && attached && cfg[MODE] == 1);
+  fail_save = 0;
+  assert(!event(2, 12) && attached && !interval);
+  pixels[0] = 255;
+  assert(!attached(pixels, 84, 120) && pixels[0] == 179);
+  assert(!stop() && !attached && event(1, 11) < 0);
 }

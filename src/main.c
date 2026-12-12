@@ -1,60 +1,156 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "cube_development.h"
 static const cube_surface_host *api;
+static const cube_background_host *background;
+#define storage (api->base.base.input.terminal.settings)
+enum { MODE, LAUNCHER, INTENSITY, BRIGHTNESS, OPACITY, COUNT };
+static const uint8_t defaults[COUNT] = {0, 1, 16, 70, 100};
+static const uint8_t limits[COUNT] = {2, 1, 40, 200, 100};
+static uint8_t cfg[COUNT];
+static const char *const modes[] = {"官方(关闭模糊)", "实时模糊", "静态背景"};
+#include "filter.h"
 static const cube_host_v1 *host;
 static const char *const names[] = {"纯图标", "列表", "图标文字"};
 static const int32_t order[] = {0, 2, 1};
 static int failed;
 static const char *title(uint32_t page) {
-  return page == 0 ? "系统美化" : page == 1 ? "应用列表设置" : NULL;
+  static const char *const pages[] = {"系统美化", "应用列表设置", "模糊模式",
+                                      "模糊区域", "模糊参数"};
+  return page < 5 ? pages[page] : NULL;
+}
+static int apply(void) {
+  int enable = cfg[MODE] && cfg[LAUNCHER];
+  return background->background(host->owner, enable ? filter : NULL,
+                                enable && cfg[MODE] == 1 ? 1500 : 0);
 }
 static int32_t activate(const cube_host_v1 *h) {
-  if (!cube_dev(h) || h->size < sizeof(*api) || !h->open_page)
+  if (!cube_dev(h) || h->size < sizeof(*background) || !h->open_page ||
+      !h->request_numeric || !h->read_input)
     return -71;
   const cube_surface_host *bridge = (const void *)h;
-  if (!bridge->launcher)
+  background = (const void *)h;
+  if (!bridge->launcher || !background->background)
     return -95;
   api = bridge;
+  int n = storage.read_config(h->owner, cfg, COUNT);
+  if (n != -2 && n != COUNT)
+    return -22;
+  for (unsigned i = 0; i < COUNT; i++) {
+    if (n == -2)
+      cfg[i] = defaults[i];
+    if (cfg[i] > limits[i])
+      return -22;
+  }
   host = h;
+  if (cfg[MODE] && cfg[LAUNCHER] && apply()) {
+    host = NULL;
+    return -5;
+  }
   failed = 0;
   return 0;
 }
 static int32_t stop(void) {
+  if (host && cfg[MODE] && cfg[LAUNCHER] &&
+      background->background(host->owner, NULL, 0))
+    return -16;
   api = NULL;
   host = NULL;
   return 0;
 }
 static int32_t render(uint32_t p, const cube_ui_v1 *u) {
-  if (!host || p >= 2 || cube_layout(u, host->owner, 0, 2))
+  if (!host || p >= 5 || cube_layout(u, host->owner, 0, 2))
     return -22;
-  int current = api->launcher(host->owner, -1);
-  if (!p)
+  if (!p) {
     u->row(u->parent, "启动器设置", NULL, 0, CUBE_ROW_INFO | CUBE_ROW_HEADING);
-  if (current < 0 || current > 2) {
-    u->row(u->parent, "无法读取应用布局", NULL, 0, CUBE_ROW_INFO);
-    return 0;
-  }
-  if (!p)
-    u->row(u->parent, "应用列表设置", names[current], 1, CUBE_ROW_LINK);
-  else
-    for (unsigned i = 0; i < 3; i++)
-      u->row(u->parent, names[order[i]], NULL, i + 10,
+    u->row(u->parent, "应用列表设置", NULL, 1, CUBE_ROW_LINK);
+    u->row(u->parent, "背景模糊", NULL, 0, CUBE_ROW_INFO | CUBE_ROW_HEADING);
+    u->row(u->parent, "模糊模式", NULL, 2, CUBE_ROW_LINK);
+    u->row(u->parent, "模糊区域设置", NULL, 3, CUBE_ROW_LINK);
+    u->row(u->parent, "模糊参数", NULL, 4, CUBE_ROW_LINK);
+  } else if (p == 1 || p == 2) {
+    int current = p == 1 ? api->launcher(host->owner, -1) : cfg[MODE];
+    if (current < 0 || current > 2) {
+      u->row(u->parent, "无法读取应用布局", NULL, 0, CUBE_ROW_INFO);
+      return 0;
+    }
+    for (int i = 0; i < 3; i++) {
+      int id = p == 1 ? order[i] : i;
+      u->row(u->parent, p == 1 ? names[id] : modes[id], NULL, 10 + i,
              CUBE_ROW_RADIO | CUBE_ROW_AFTER(8) |
-                 (order[i] == current ? CUBE_ROW_CHECKED : 0));
+                 (id == current ? CUBE_ROW_CHECKED : 0));
+    }
+  } else if (p == 3) {
+    u->row(u->parent, "启动器", NULL, 20,
+           CUBE_ROW_SWITCH | (cfg[LAUNCHER] ? CUBE_ROW_CHECKED : 0));
+  } else {
+    const char *labels[] = {"模糊强度", "背景亮度", "背景不透明度"};
+    const char *suffix[] = {" (0-40)", "% (0-200)", "% (0-100)"};
+    u->row(u->parent, "背景模糊", NULL, 0, CUBE_ROW_INFO | CUBE_ROW_HEADING);
+    for (int i = 0; i < 3; i++) {
+      uint8_t text[20];
+      unsigned n = cube_format_u32(text, cfg[INTENSITY + i]);
+      const char *end = suffix[i];
+      do {
+        text[n++] = *end;
+      } while (*end++);
+      u->row(u->parent, labels[i], (const char *)text, 30 + i,
+             CUBE_ROW_LINK | CUBE_ROW_AFTER(6));
+    }
+    u->row(u->parent, "恢复默认参数", NULL, 33, CUBE_ROW_LINK);
+  }
   if (failed)
-    u->row(u->parent, "布局未更改", NULL, 0, CUBE_ROW_INFO);
+    u->row(u->parent, "设置未更改", NULL, 0, CUBE_ROW_INFO);
   return 0;
 }
 static int32_t event(uint32_t p, uint32_t action) {
   if (!host)
     return -13;
   failed = 0;
-  if (!p && action == 1)
-    return host->open_page(host->owner, 1);
-  if (p != 1 || action < 10 || action > 12)
+  if (!p && action >= 1 && action <= 4)
+    return host->open_page(host->owner, action);
+  if (p == 1 && action >= 10 && action <= 12) {
+    int next = order[action - 10];
+    failed = api->launcher(host->owner, next) != next;
+    host->redraw(host->owner);
+    return 0;
+  }
+  uint8_t old[COUNT], text[16];
+  for (int j = 0; j < COUNT; j++)
+    old[j] = cfg[j];
+  if (p == 2 && action >= 10 && action <= 12)
+    cfg[MODE] = action - 10;
+  else if (p == 3 && action == 20)
+    cfg[LAUNCHER] = !cfg[LAUNCHER];
+  else if (p == 4 && action >= 30 && action <= 32) {
+    unsigned n = cube_format_u32(text, cfg[INTENSITY + action - 30]);
+    return host->request_numeric(host->owner, text, n, action + 10);
+  } else if (p == 4 && action >= 40 && action <= 42) {
+    unsigned i = INTENSITY + action - 40;
+    uint32_t state = 0, value = 0;
+    int n = host->read_input(host->owner, text, sizeof text, &state);
+    if (state == CUBE_INPUT_CANCELLED)
+      return 0;
+    if (state != CUBE_INPUT_ACCEPTED || n < 1 || n > 3 ||
+        cube_input_u32(text, n, 0, limits[i], &value))
+      failed = 1;
+    else
+      cfg[i] = value;
+  } else if (p == 4 && action == 33) {
+    for (int j = INTENSITY; j < COUNT; j++)
+      cfg[j] = defaults[j];
+  } else
     return -22;
-  int next = order[action - 10];
-  failed = api->launcher(host->owner, next) != next;
+  if (!failed) {
+    int bound = (old[MODE] && old[LAUNCHER]) || (cfg[MODE] && cfg[LAUNCHER]);
+    int rc = bound ? apply() : 0;
+    if (rc || storage.write_config(host->owner, cfg, COUNT)) {
+      for (int j = 0; j < COUNT; j++)
+        cfg[j] = old[j];
+      if (!rc && bound)
+        apply();
+      failed = 1;
+    }
+  }
   host->redraw(host->owner);
   return 0;
 }
@@ -62,7 +158,7 @@ const cube_plugin_v1 cube_plugin = {sizeof(cube_plugin_v1),
                                     CUBE_DESCRIPTOR_MAGIC,
                                     1,
                                     "system_appearance",
-                                    2,
+                                    5,
                                     activate,
                                     stop,
                                     title,
