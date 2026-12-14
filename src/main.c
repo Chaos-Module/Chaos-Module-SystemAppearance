@@ -64,9 +64,9 @@ static int32_t button_filter(uint8_t *pixels, uint32_t w, uint32_t h) {
                                cfg[BUTTON_PERIOD]};
   return appearance_filter(pixels, w, h, params);
 }
-static const char *const modes[] = {"官方(关闭模糊)", "实时模糊", "静态背景",
-                                    "全透(非模糊)"};
-static const char *const styles[] = {"官方", "模糊", "s541同款按钮"};
+static const char *const modes[] = {"官方（关闭模糊）", "模糊 V3（实时）", "静态背景（旧版）",
+                                    "全透（非模糊）"};
+static const char *const styles[] = {"官方", "模糊 V3 控制按钮", "s541 控制按钮"};
 static const char *const zones[] = {"通知列表", "启动器", "控制中心",
                                     "控制中心按钮", "小部件"};
 static const uint8_t fields[] = {NOTICE, LAUNCHER, CONTROL, GLASS, WIDGET};
@@ -146,6 +146,11 @@ static int apply(void) {
   if (cfg[GLASS] && cfg[MODE] == 1)
     fx |= 16;
   if (cfg[STYLE] == 1)
+    fx |= 32;
+  /* s541 + 实时模糊：同时请求启动器玻璃滤镜（bit 5）以确保 glass 纹理
+   * 被 Core 生成并可供 selector bar 的背景图层使用。
+   * 对应旧版 Chaos：s541 bar 在模糊 V3 开启时读取已模糊的背景像素作为底层玻璃。 */
+  if (cfg[STYLE] == 2 && cfg[GRID] != 8 && cfg[MODE] == 1)
     fx |= 32;
   return scene->scene_split(
       host->owner, mask | fx, cfg[MODE] == 1 ? cfg[PERIOD] : 0,
