@@ -49,10 +49,10 @@ enum {
 static const uint16_t defaults[COUNT] = {
     0, 1, 12, 70, 100, 100, 100, 0,  0,   0,  0, 500, 7, 1, 1,
     1, 1, 0,  12, 31,  75,  38,  75, 100, 0,  0, 0,   0, 500};
-/* STYLE 上限改为 1（移除 s541）；其余与旧版保持一致 */
+/* STYLE: 0=官方 1=模糊 2=s541同款按钮（bit7→Core controls::selector） */
 static const uint16_t limits[COUNT] = {
     3, 1, 40, 200, 100, 200, 200, 255, 255, 255, 100, 5000, 8, 1, 1,
-    1, 1, 1,  40,  200, 100, 100, 200, 200, 255, 255, 255,  100, 5000};
+    1, 1, 2,  40,  200, 100, 100, 200, 200, 255, 255, 255,  100, 5000};
 static uint16_t cfg[COUNT];
 
 /* ── 外部 Rust 滤镜 ──────────────────────────────────────────── */
@@ -81,8 +81,8 @@ static int32_t button_filter(uint8_t *pixels, uint32_t w, uint32_t h) {
 /* 模糊模式：与旧版 Chaos 命名对齐，去掉"V3"版本号后缀 */
 static const char *const modes[] = {
     "官方（关闭模糊）", "实时模糊", "静态背景", "全透（非模糊）"};
-/* 控制按钮样式：移除 s541，只保留官方和模糊两档 */
-static const char *const styles[] = {"官方", "模糊"};
+/* 控制按钮样式：0=官方 1=模糊(bit5) 2=s541同款按钮(bit7+bit5) */
+static const char *const styles[] = {"官方", "模糊", "s541同款按钮"};
 static const char *const zones[] = {
     "通知列表", "启动器", "控制中心", "控制中心按钮", "小部件"};
 static const uint8_t zone_fields[] = {NOTICE, LAUNCHER, CONTROL, GLASS, WIDGET};
@@ -156,9 +156,15 @@ static int apply(void) {
          (cfg[WIDGET]  << 2) | (cfg[NOTICE] << 3))
       : 0;
   uint32_t fx = 0;
-  if (cfg[MODE] == 3 && mask) fx |= 64;          /* 全透根节点 */
-  if (cfg[GLASS]  && cfg[MODE] == 1) fx |= 16;   /* 控制中心按钮玻璃 */
-  if (cfg[STYLE] == 1)               fx |= 32;   /* 启动器玻璃（模糊按钮样式） */
+  if (cfg[MODE] == 3 && mask) fx |= 64;           /* 全透根节点 bit6 */
+  if (cfg[GLASS] && cfg[MODE] == 1) fx |= 16;     /* 控制中心按钮玻璃 bit4 */
+  if (cfg[STYLE] == 1) fx |= 32;                  /* 启动器玻璃（模糊样式）bit5 */
+  /* s541同款按钮（bit7）：Core 调用 controls::selector() 渲染选择条。
+   * 同时开 bit5 以确保 glass 纹理在实时模糊时就绪（同旧版 Chaos 行为）。 */
+  if (cfg[STYLE] == 2 && cfg[GRID] != 8) {
+    fx |= 128;                                     /* native layout selector bit7 */
+    if (cfg[MODE] == 1) fx |= 32;                 /* glass for s541 bar backdrop */
+  }
   return scene->scene_split(
       host->owner, mask | fx,
       cfg[MODE] == 1 ? cfg[PERIOD] : 0,
@@ -168,9 +174,9 @@ static int apply(void) {
       (fx & 48) && cfg[MODE] != 2 ? cfg[BUTTON_PERIOD] : 0);
 }
 
-/* ── 旧版配置迁移：不再读取 s541 slot（已移除） ──────────────── */
+/* ── 旧版配置迁移：恢复 s541 slot 读取 ──────────────────────── */
 static void migrate(uint32_t owner, int bytes) {
-  uint8_t b[1];
+  uint8_t b[6];
   if (bytes != 26)
     cfg[GRID] = read_grid(owner);
   if (!grid_host->legacy_slot)
@@ -178,7 +184,10 @@ static void migrate(uint32_t owner, int bytes) {
   /* slot 3: 旧版"模糊按钮"开关 → style=1 */
   if (grid_host->legacy_slot(owner, 3, b, 1) == 1 && b[0] == 1)
     cfg[STYLE] = 1;
-  /* slot 4 (s541) 已移除，跳过 */
+  /* slot 4: 旧版 s541 配置（S541 header + enabled + mode） */
+  if (grid_host->legacy_slot(owner, 4, b, 6) == 6 && b[0] == 'S' &&
+      b[1] == '5' && b[2] == '4' && b[3] == '1' && b[4] == 1 && b[5] < 3)
+    cfg[STYLE] = 2;
   /* slot 5: 旧版区域位图 */
   uint8_t z[1];
   if (grid_host->legacy_slot(owner, 5, z, 1) == 1 && z[0] <= 15) {
@@ -216,9 +225,7 @@ static int32_t activate(const cube_host_v1 *h) {
     if (cfg[i] > limits[i] || (period_field(i) && cfg[i] < 100))
       return -22;
   }
-  /* 旧配置若有 STYLE=2（s541），降回 0 */
-  if (cfg[STYLE] > 1)
-    cfg[STYLE] = 0;
+  /* STYLE=2 (s541) 合法，不降回 0；limits[STYLE]==2 已允许 */
 
   if (n == -2) {
     int len = cube_previous(h, raw, sizeof raw);
@@ -236,7 +243,8 @@ static int32_t activate(const cube_host_v1 *h) {
   int restart = theme(THEME_RESTORE, THEME_SETTINGS, 0);
   if (restart >= 0 && !(restart & 4)) {
     cfg[MODE] = 0;
-    if (cfg[STYLE] == 1)
+    /* 模糊关闭时，依赖 glass 的样式（1=模糊, 2=s541）归回官方 */
+    if (cfg[STYLE] >= 1)
       cfg[STYLE] = 0;
   }
   if (apply()) { host = NULL; return -5; }
@@ -333,7 +341,7 @@ static int32_t render(uint32_t p, const cube_ui_v1 *u) {
   /* ── 页5: 控制按钮样式（官方 / 模糊，已移除 s541） ──────────── */
   } else if (p == 5) {
     unsigned sel = cfg[STYLE];
-    for (unsigned i = 0; i < 2; i++)
+    for (unsigned i = 0; i < 3; i++)
       u->row(u->parent, styles[i], NULL, 10 + i,
              CUBE_ROW_RADIO | CUBE_ROW_AFTER(10) | (i == sel ? CUBE_ROW_CHECKED : 0));
 
@@ -417,9 +425,12 @@ static int32_t event(uint32_t p, uint32_t action) {
     for (unsigned j = 0; j < KEY_PARAM_COUNT; j++)
       cfg[key_params[j]] = defaults[key_params[j]];
 
-  /* 页5: 控制按钮样式（0官方 / 1模糊，范围已限制为0-1） */
-  } else if (p == 5 && action >= 10 && action <= 11) {
+  /* 页5: 控制按钮样式（0官方 / 1模糊 / 2=s541同款按钮） */
+  } else if (p == 5 && action >= 10 && action <= 12) {
     cfg[STYLE] = action - 10;
+    /* s541 要求官方布局（非蜂窝）；切换时退出蜂窝 */
+    if (cfg[STYLE] == 2 && cfg[GRID] == 8)
+      cfg[GRID] = 0;
 
   } else {
     return -22;
