@@ -13,3 +13,11 @@
 [旧 Chaos b2dcd6b9](https://github.com/WenHuaYiYang/Chaos-Module/tree/b2dcd6b9315552d5becce52a2181cc322f8f9a51) 的自有代码经权利人确认可按 Apache-2.0 迁入。迁入范围包括 desktop_scale、honeycomb 的相机与几何、background_pixels 的分批任务、blur_params 的参数转换。四次横纵滤波使用本模块实现的滑动求和与边缘扩展。新宿主负责独立采样、校验、缓存、发布和回收。未使用 Corona 或 SysPatch 实现。
 
 在 Core 中运行 `python tests/run_native_checks.py` 与 `python tests/run_appearance_checks.py <P67-AP> dist/p67-3.101.043/cube-intake`。后一项使用真实 ARM 模块和模拟的原生控件、屏幕、存储。面板层级、编辑回切、响应时间、真实显存与功耗需要在手环上验证。
+
+### Chaos 自身图标
+
+随系统美化部署的三个自有素材保留原 IconManagement 仓库
+`791f055599c47a69b24401495254cdf8b2d0977f` 的原始字节与许可。
+旧项目来源为 WenHuaYiYang/Chaos-Module b2dcd6b9 的 supervisor/assets/dynamic-icon.frames、
+tools/app-icons/dark-potato.png 与 dark-icon.png，经权利人授权封装为 96×96。
+用户投递的字体、图标包独立存放，不进入 Cube。
