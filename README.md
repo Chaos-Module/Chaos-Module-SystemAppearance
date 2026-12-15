@@ -1,6 +1,6 @@
 # Chaos 系统美化
 
-0.8.0 面向小米手环 10 Pro 的 3.101.043 固件，依赖带主题服务的同批次 Core（宿主前缀至少 236 字节）。字体、图标和桌面样式随一个 `system_appearance.cube` 安装。页面调用 Chaos 共享组件，布局见 [P67 系统美化](https://www.figma.com/design/cZNPeF8Yc7roQqrffOHXr7/Chaos-Module?node-id=85-89)。
+0.8.0 面向小米手环 10 Pro 的 3.101.043 和 4.103.053 固件，依赖带主题服务的同批次 Core（宿主前缀至少 236 字节）。字体、图标和桌面样式随一个 `system_appearance.cube` 安装。页面调用 Chaos 共享组件，布局见 [P67 系统美化](https://www.figma.com/design/cZNPeF8Yc7roQqrffOHXr7/Chaos-Module?node-id=85-89)。
 
 ## 模糊和启动器
 
@@ -22,7 +22,7 @@
 
 对照 [旧 Chaos b2dcd6b9](https://github.com/WenHuaYiYang/Chaos-Module/tree/b2dcd6b9315552d5becce52a2181cc322f8f9a51) 的界面、像素输入输出和配置。已获授权的既有实现包括桌面曲线、蜂窝几何与相机、参数转换。当前 Rust 滤镜以 Q12 四向递推和整数调色实现 V3 行为，Core 负责采样、插值、纹理生命周期和固件适配。未引入 Corona、SysPatch 或 Canopus 代码。
 
-在主仓运行 `python tests/run_native_checks.py` 和 `python tests/run_appearance_checks.py <P67-AP> dist/p67-3.101.043/cube-intake`。ARM 测试使用真实 Core 和 Cube 指令，原生控件、显示和存储服务使用模型。隔离 Mirage 已核对模式切换、两个入口联动、原生布局切换及旧投递资源。实体手环的帧率、功耗、长时内存和重启恢复仍需验证。
+在主仓运行 `python tests/run_native_checks.py` 和 `python tests/run_appearance_checks.py <P67-AP> dist/p67-3.101.043/cube-intake`。ARM 测试使用真实 Core 和 Cube 指令，原生控件、显示和存储服务使用模型。3.101.043 的隔离 Mirage 已核对模式切换、两个入口联动、原生布局切换及旧投递资源。实体手环的帧率、功耗、长时内存和重启恢复仍需验证。
 
 ### Chaos 自身图标
 
