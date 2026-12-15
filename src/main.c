@@ -180,6 +180,8 @@ static int apply(void) {
   int background = mask && mode != 3;
   int glass = flags & 48;
   if (glass) flags |= CUBE_SCENE_BUTTON_ATLAS;
+  if (mode == 2 && !background && !glass)
+    flags |= CUBE_SCENE_KEEP_SNAPSHOT;
   return scene->scene_split(host->owner, flags,
       background && mode == 1 ? cfg[PERIOD] : 0,
       background ? filter : NULL, glass ? button_filter : NULL,
