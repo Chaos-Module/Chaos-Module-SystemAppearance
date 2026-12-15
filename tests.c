@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "src/main.c"
 #include <assert.h>
+#include <string.h>
 static int denied;
 static int fail_save;
 static cube_background_filter attached;
@@ -50,6 +51,10 @@ static int32_t legacy(uint32_t o, uint32_t slot, uint8_t *v, uint32_t n) {
   assert(o == 33);
   if (!legacy_enabled)
     return -2;
+  if (slot == 7 && n >= 1 && legacy_enabled == 3) {
+    *v = 3;
+    return 1;
+  }
   if (slot == 5 && n >= 1) {
     *v = 15;
     return 1;
@@ -74,7 +79,7 @@ static uint32_t row(uint32_t parent, const char *name, const char *value,
   (void)parent;
   assert(rows < 4 && action == 10 + rows && name == effects[rows] && !value);
   assert(style == (CUBE_ROW_SWITCH | CUBE_ROW_AFTER(8) |
-                   ((flags & bits[rows]) ? CUBE_ROW_CHECKED : 0)));
+                   ((flags & grid_bits[rows]) ? CUBE_ROW_CHECKED : 0)));
   rows++;
   return 1;
 }
@@ -94,8 +99,10 @@ static void check_rows(void) {
   assert(!render(1, u) && rows == 4);
 }
 static void redraw(uint32_t owner) { assert(owner == 33); }
+static unsigned opened;
 static int32_t open_page(uint32_t owner, uint32_t p) {
-  assert(owner == 33 && p == 1);
+  assert(owner == 33 && (p == 1 || p == FONTS || p == ICONS));
+  opened = p;
   return 0;
 }
 static int saved_size = -2;
@@ -118,8 +125,10 @@ static unsigned restart = 7;
 static int32_t theme_stub(uint32_t owner, uint32_t op, uint32_t kind,
                           uint32_t value, cube_theme_list *list) {
   assert(owner == 33 && !list);
-  if (op == THEME_OPEN)
-    return kind == 1 ? 21 : 22;
+  if (op == THEME_ATTACH || op == THEME_DETACH) {
+    assert(kind == THEME_SETTINGS && value == (op == THEME_ATTACH ? APP_ICON : 0));
+    return 0;
+  }
   assert(kind == THEME_SETTINGS);
   if (op == THEME_RESTORE)
     return restart;
@@ -152,6 +161,9 @@ int main(void) {
   assert(activate(h) < 0);
   h->size = sizeof(split);
   split.scene_split = bind;
+  assert(activate(h) < 0 && !flags);
+  extended.theme = theme_stub;
+  h->size = sizeof extended;
   assert(!activate(h) && !event(0, 1));
   assert(flags == 7 && !live);
   check_rows();
@@ -186,8 +198,8 @@ int main(void) {
          pixels[3] == 255);
   assert(!event(4, 30) && !event(4, 70) && cfg[INTENSITY] == 40);
   assert(!event(4, 55) && cfg[INTENSITY] == defaults[INTENSITY]);
-  assert(areas == 15 && !glass_filter);
-  assert(!event(3, 20) && !event(3, 23) && areas == 23 && glass_filter);
+  assert(areas == 31 && glass_filter);
+  assert(!event(3, 20) && areas == 23 && glass_filter);
   cfg[BUTTON_TINT] = 100;
   cfg[BUTTON_RED] = 239;
   cfg[BUTTON_PERIOD] = 1300;
@@ -215,9 +227,17 @@ int main(void) {
   fail_save = 1;
   assert(!event(2, 10) && failed && attached && cfg[MODE] == 1);
   fail_save = 0;
-  assert(!event(2, 12) && attached && !interval);
+  static uint8_t reference[sizeof pixels];
+  reference[0] = 255;
+  assert(!attached(reference, 84, 120));
+  assert(!event(3, 23) && !event(2, 12) && attached && !interval &&
+         glass_filter && !glass_interval);
+  memset(pixels, 0, sizeof pixels);
   pixels[0] = 255;
-  assert(!attached(pixels, 84, 120) && pixels[0] == 179);
+  assert(!attached(pixels, 84, 120) && pixels[4] &&
+         !memcmp(pixels, reference, sizeof pixels));
+  assert(!event(5, 12) && areas == (128 | 16 | 1) && !interval && !glass_interval);
+  assert(!event(5, 10));
   cfg[TINT] = 100;
   cfg[RED] = 251;
   assert(!attached(pixels, 84, 120) && pixels[0] == 0 && pixels[2] == 251);
@@ -248,6 +268,10 @@ int main(void) {
   legacy_enabled = 2;
   assert(!activate(h) && live && flags == 8);
   assert(!stop() && !live && !flags);
+  legacy_enabled = 3;
+  assert(!activate(h) && cfg[MODE] == 1 && attached && interval == 500);
+  assert(!stop());
+  legacy_enabled = 2;
   saved_size = 26;
   saved[GRID] = 4;
   saved[LAUNCHER] = 0;
@@ -265,6 +289,9 @@ int main(void) {
   saved[NOTICE] = 0;
   assert(!activate(h) && flags == 2 && !cfg[NOTICE]);
   assert(cfg[BUTTON_PERIOD] == 800 && cfg[BUTTON_SAT] == 75 && !stop());
+  saved_size = 58;
+  saved[BUTTON_PERIOD] = 100;
+  assert(!activate(h) && cfg[LAST_GRID] == 2 && !stop());
   saved_size = sizeof saved;
   saved[BUTTON_PERIOD] = 99;
   assert(activate(h) == -22);
@@ -272,7 +299,8 @@ int main(void) {
   extended.theme = theme_stub;
   h->size = sizeof extended;
   assert(!activate(h));
-  assert(event(0, 7) == 21 && event(0, 8) == 22);
+  assert(!event(0, 7) && opened == FONTS);
+  assert(!event(0, 8) && opened == ICONS);
   assert(!event(6, 91) && restart == 5 && !event(6, 92) && restart == 4 &&
          !event(6, 93) && restart == 0);
   assert(!stop() && !activate(h) && !cfg[MODE] && !attached && !glass_filter &&

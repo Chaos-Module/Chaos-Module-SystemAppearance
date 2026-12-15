@@ -31,7 +31,7 @@ enum {
   CONTROL,        /* 14 控制中心区域开关 */
   WIDGET,         /* 15 小部件区域开关 */
   GLASS,          /* 16 控制中心按钮玻璃开关 */
-  STYLE,          /* 17 控制按钮样式: 0官方 1模糊  (上限1，无s541) */
+  STYLE,          /* 17 控制按钮样式: 0官方 1模糊 2三键控制条 */
   BUTTON_RADIUS,  /* 18 按钮模糊强度  (0-40) */
   BUTTON_LIGHT,   /* 19 按钮亮度      (0-200) */
   BUTTON_OPACITY, /* 20 玻璃不透明度  (0-100) */
@@ -43,16 +43,17 @@ enum {
   BUTTON_BLUE,    /* 26 按钮染色 B    (0-255) */
   BUTTON_TINT,    /* 27 按钮染色比例  (0-100) */
   BUTTON_PERIOD,  /* 28 按钮采集间隔  (100-5000 ms) */
-  COUNT           /* 29 */
+  LAST_GRID,      /* 29  蜂窝视图切换前的 RW6 选项 */
+  COUNT
 };
 
 static const uint16_t defaults[COUNT] = {
     0, 1, 12, 70, 100, 100, 100, 0,  0,   0,  0, 500, 7, 1, 1,
-    1, 1, 0,  12, 31,  75,  38,  75, 100, 0,  0, 0,   0, 500};
+    1, 1, 0,  12, 31,  75,  38,  75, 100, 0,  0, 0,   0, 500, 7};
 /* STYLE: 0=官方 1=模糊 2=s541同款按钮（bit7→Core controls::selector） */
 static const uint16_t limits[COUNT] = {
     3, 1, 40, 200, 100, 200, 200, 255, 255, 255, 100, 5000, 8, 1, 1,
-    1, 1, 2,  40,  200, 100, 100, 200, 200, 255, 255, 255,  100, 5000};
+    1, 1, 2,  40,  200, 100, 100, 200, 200, 255, 255, 255,  100, 5000, 7};
 static uint16_t cfg[COUNT];
 
 /* ── 外部 Rust 滤镜 ──────────────────────────────────────────── */
@@ -80,8 +81,8 @@ static int32_t button_filter(uint8_t *pixels, uint32_t w, uint32_t h) {
 /* ── 界面字符串 ───────────────────────────────────────────────── */
 /* 模糊模式：与旧版 Chaos 命名对齐，去掉"V3"版本号后缀 */
 static const char *const modes[] = {
-    "官方（关闭模糊）", "实时模糊", "静态背景", "全透（非模糊）"};
-/* 控制按钮样式：0=官方 1=模糊(bit5) 2=s541同款按钮(bit7+bit5) */
+    "官方(关闭模糊)", "实时模糊", "静态背景", "全透(非模糊)"};
+/* 控制按钮样式：0=官方 1=模糊(bit5) 2=s541同款按钮(bit7) */
 static const char *const styles[] = {"官方", "模糊", "s541同款按钮"};
 static const char *const zones[] = {
     "通知列表", "启动器", "控制中心", "控制中心按钮", "小部件"};
@@ -92,17 +93,24 @@ static const char *const effects[] = {"蜂窝视图", "缩放同RW6", "排距同
                                       "内缩同RW6"};
 static const uint8_t grid_bits[] = {8, 1, 2, 4};
 
-/* 模糊参数（与设计稿对齐：7个核心参数） */
-static const uint8_t key_params[] = {
-    INTENSITY, BRIGHTNESS, OPACITY,
-    BUTTON_RADIUS, BUTTON_LIGHT, BUTTON_OPACITY, STATE_OPACITY};
-static const char *const key_labels[] = {
-    "模糊强度", "背景亮度", "背景不透明度",
-    "模糊强度", "按钮亮度", "玻璃不透明度", "状态底色不透明度"};
-static const char *const key_suffix[] = {
-    " (0-40)", "% (0-200)", "% (0-100)",
-    " (0-40)", "% (0-200)", "% (0-100)", "% (0-100)"};
-#define KEY_PARAM_COUNT 7u
+/* Both modes edit this one list. Field IDs are independent of row order. */
+typedef struct {
+  uint8_t field;
+  const char *name;
+} parameter;
+static const parameter params[] = {
+    {INTENSITY, "模糊强度"}, {BRIGHTNESS, "背景亮度"}, {OPACITY, "背景不透明度"},
+    {SAT, "背景饱和度"}, {CONTRAST, "背景对比度"}, {TINT, "背景染色比例"},
+    {RED, "背景染色 R"}, {GREEN, "背景染色 G"}, {BLUE, "背景染色 B"},
+    {PERIOD, "背景采集间隔"},
+    {BUTTON_RADIUS, "模糊强度"}, {BUTTON_LIGHT, "按钮亮度"},
+    {BUTTON_OPACITY, "玻璃不透明度"}, {STATE_OPACITY, "状态底色不透明度"},
+    {BUTTON_SAT, "按钮饱和度"}, {BUTTON_CONTRAST, "按钮对比度"},
+    {BUTTON_TINT, "按钮染色比例"}, {BUTTON_RED, "按钮染色 R"},
+    {BUTTON_GREEN, "按钮染色 G"}, {BUTTON_BLUE, "按钮染色 B"},
+    {BUTTON_PERIOD, "按钮采集间隔"}};
+enum { BUTTON_FIRST = 10, PARAMS = sizeof(params) / sizeof(*params) };
+_Static_assert(PARAMS == 21, "BVP3 parameter count");
 
 /* 重启后设置各位含义：icons=bit1 fonts=bit2 blur=bit4（THEME_SETTINGS 位图） */
 static const uint8_t restart_bits[] = {2, 1, 4};
@@ -150,29 +158,29 @@ static int set_grid(uint16_t mask) {
   return grid_host->grid(host->owner, curves, NULL);
 }
 
-/* ── 模糊应用：移除所有 s541（bit7）逻辑 ────────────────────── */
+/* The selector uses the published launcher background. It must never
+ * request the mutually exclusive native layout-button texture. */
 static int apply(void) {
-  uint32_t mask = cfg[MODE]
-      ? (cfg[LAUNCHER] | (cfg[CONTROL] << 1) |
-         (cfg[WIDGET]  << 2) | (cfg[NOTICE] << 3))
-      : 0;
-  uint32_t fx = 0;
-  if (cfg[MODE] == 3 && mask) fx |= 64;           /* 全透根节点 bit6 */
-  if (cfg[GLASS] && cfg[MODE] == 1) fx |= 16;     /* 控制中心按钮玻璃 bit4 */
-  if (cfg[STYLE] == 1) fx |= 32;                  /* 启动器玻璃（模糊样式）bit5 */
-  /* s541同款按钮（bit7）：Core 调用 controls::selector() 渲染选择条。
-   * 同时开 bit5 以确保 glass 纹理在实时模糊时就绪（同旧版 Chaos 行为）。 */
-  if (cfg[STYLE] == 2 && cfg[GRID] != 8) {
-    fx |= 128;                                     /* native layout selector bit7 */
-    if (cfg[MODE] == 1) fx |= 32;                 /* glass for s541 bar backdrop */
+  uint32_t mode = cfg[MODE];
+  uint32_t mask = mode ? cfg[LAUNCHER] | cfg[CONTROL] << 1 |
+                         cfg[WIDGET] << 2 | cfg[NOTICE] << 3 : 0;
+  uint32_t flags = mask;
+  if (mode == 3 && mask)
+    flags |= 64;
+  if (cfg[GLASS] && (mode == 1 || mode == 2))
+    flags |= 16;
+  if (cfg[GRID] != 8) {
+    if (cfg[STYLE] == 1)
+      flags |= 32;
+    if (cfg[STYLE] == 2)
+      flags |= 128;
   }
-  return scene->scene_split(
-      host->owner, mask | fx,
-      cfg[MODE] == 1 ? cfg[PERIOD] : 0,
-      mask && cfg[MODE] != 3 ? filter : NULL,
-      (fx & 48) ? button_filter : NULL,
-      cfg[STATE_OPACITY],
-      (fx & 48) && cfg[MODE] != 2 ? cfg[BUTTON_PERIOD] : 0);
+  int background = mask && mode != 3;
+  int glass = flags & 48;
+  return scene->scene_split(host->owner, flags,
+      background && mode == 1 ? cfg[PERIOD] : 0,
+      background ? filter : NULL, glass ? button_filter : NULL,
+      cfg[STATE_OPACITY], glass && mode != 2 ? cfg[BUTTON_PERIOD] : 0);
 }
 
 /* ── 旧版配置迁移：恢复 s541 slot 读取 ──────────────────────── */
@@ -204,7 +212,7 @@ static void migrate(uint32_t owner, int bytes) {
 
 /* ── 激活 ──────────────────────────────────────────────────────── */
 static int32_t activate(const cube_host_v1 *h) {
-  if (!cube_dev(h) || h->size < sizeof(cube_split_scene_host) ||
+  if (!cube_dev(h) || !cube_theme(h) ||
       !h->open_page || !h->redraw || !h->request_numeric || !h->read_input)
     return -71;
   const cube_surface_host *bridge = (const void *)h;
@@ -216,7 +224,7 @@ static int32_t activate(const cube_host_v1 *h) {
 
   uint8_t raw[sizeof cfg];
   int n = storage.read_config(h->owner, raw, sizeof raw);
-  if (n != -2 && n != 5 && n != 24 && n != 26 && n != 44 && n != (int)sizeof cfg)
+  if (n != -2 && n != 5 && n != 24 && n != 26 && n != 44 && n != 58 && n != (int)sizeof cfg)
     return -22;
   for (unsigned i = 0; i < COUNT; i++) {
     cfg[i] = (n >= 24 && i < (unsigned)n / 2)
@@ -226,7 +234,6 @@ static int32_t activate(const cube_host_v1 *h) {
     if (cfg[i] > limits[i] || (period_field(i) && cfg[i] < 100))
       return -22;
   }
-  /* STYLE=2 (s541) 合法，不降回 0；limits[STYLE]==2 已允许 */
 
   if (n == -2) {
     int len = cube_previous(h, raw, sizeof raw);
@@ -240,12 +247,20 @@ static int32_t activate(const cube_host_v1 *h) {
   if (n < 44)
     migrate(h->owner, n);
 
+  if (n < 60) {
+    if (cfg[GRID] < 8)
+      cfg[LAST_GRID] = cfg[GRID];
+    else if (grid_host->legacy_slot && grid_host->legacy_slot(h->owner, 1, raw, 1) == 1 && raw[0] < 8)
+      cfg[LAST_GRID] = raw[0];
+  }
+  if (n == -2 && grid_host->legacy_slot &&
+      grid_host->legacy_slot(h->owner, 7, raw, 1) == 1 && raw[0] >= 1 && raw[0] <= 3)
+    cfg[MODE] = 1;
   host = h;
   int restart = theme(THEME_RESTORE, THEME_SETTINGS, 0);
   if (restart >= 0 && !(restart & 4)) {
     cfg[MODE] = 0;
-    /* 模糊关闭时，依赖 glass 的样式（1=模糊, 2=s541）归回官方 */
-    if (cfg[STYLE] >= 1)
+    if (cfg[STYLE] == 1)
       cfg[STYLE] = 0;
   }
   if (apply()) { host = NULL; return -5; }
@@ -333,24 +348,29 @@ static int32_t render(uint32_t p, const cube_ui_v1 *u) {
              CUBE_ROW_SWITCH | CUBE_ROW_AFTER(8) |
                  (cfg[zone_fields[i]] ? CUBE_ROW_CHECKED : 0));
 
-  /* ── 页4: 模糊参数（设计稿7个核心参数） ─────────────────────── */
   } else if (p == 4) {
-    uint8_t text[24];
-    for (unsigned i = 0; i < KEY_PARAM_COUNT; i++) {
-      /* 分组标题 */
-      if (i == 0)
-        u->row(u->parent, "背景模糊", NULL, 0, CUBE_ROW_INFO | CUBE_ROW_HEADING);
-      if (i == 3)
-        u->row(u->parent, "按钮模糊", NULL, 0, CUBE_ROW_INFO | CUBE_ROW_HEADING);
-      unsigned n = cube_format_u32(text, cfg[key_params[i]]);
-      const char *end = key_suffix[i];
-      do { text[n++] = *end; } while (*end++);
-      u->row(u->parent, key_labels[i], (const char *)text, 30 + i,
+    for (unsigned i = 0; i < PARAMS; i++) {
+      if (i == 0 || i == BUTTON_FIRST)
+        u->row(u->parent, i ? "按钮模糊" : "背景模糊", NULL, 0,
+               CUBE_ROW_INFO | CUBE_ROW_HEADING);
+      unsigned key = params[i].field;
+      uint8_t text[32];
+      unsigned n = cube_format_u32(text, cfg[key]);
+      const char *suffix = period_field(key) ? " ms (100-5000)"
+                           : limits[key] == 40 ? " (0-40)"
+                           : limits[key] == 255 ? " (0-255)"
+                           : limits[key] == 200 ? "% (0-200)" : "% (0-100)";
+      do { text[n++] = *suffix; } while (*suffix++);
+      u->row(u->parent, params[i].name, (const char *)text, 30 + i,
              CUBE_ROW_LINK | CUBE_ROW_AFTER(6));
+      if (i + 1 == BUTTON_FIRST || i + 1 == PARAMS) {
+        int buttons = i >= BUTTON_FIRST;
+        u->row(u->parent, buttons ? "恢复按钮默认参数" : "恢复背景默认参数",
+               NULL, 53 + buttons, CUBE_ROW_LINK | CUBE_ROW_AFTER(6));
+      }
     }
     u->row(u->parent, "恢复默认参数", NULL, 55, CUBE_ROW_LINK);
 
-  /* ── 页5: 控制按钮样式（官方 / 模糊，已移除 s541） ──────────── */
   } else if (p == 5) {
     unsigned sel = cfg[STYLE];
     for (unsigned i = 0; i < 3; i++)
@@ -405,6 +425,7 @@ static int32_t event(uint32_t p, uint32_t action) {
   /* 页1: 应用列表（启动器布局） */
   if (p == 1 && action >= 10 && action <= 13) {
     uint16_t bit = grid_bits[action - 10];
+    if (bit == 8 && cfg[GRID] < 8) cfg[LAST_GRID] = cfg[GRID];
     cfg[GRID] = bit == 8
         ? (cfg[GRID] == 8 ? 0 : 8)
         : (uint16_t)((cfg[GRID] & 7) ^ bit);
@@ -418,33 +439,36 @@ static int32_t event(uint32_t p, uint32_t action) {
     cfg[zone_fields[action - 20]] ^= 1;
 
   /* 页4: 模糊参数 — 点击参数行打开数字键盘 */
-  } else if (p == 4 && action >= 30 && action < 30 + KEY_PARAM_COUNT) {
-    unsigned n = cube_format_u32(text, cfg[key_params[action - 30]]);
+  } else if (p == 4 && action >= 30 && action < 30 + PARAMS) {
+    unsigned n = cube_format_u32(text, cfg[params[action - 30].field]);
     return host->request_numeric(host->owner, text, n, action + 40);
 
   /* 页4: 模糊参数 — 接收输入（completion_action = action+40） */
-  } else if (p == 4 && action >= 70 && action < 70 + KEY_PARAM_COUNT) {
-    unsigned ki = key_params[action - 70];
+  } else if (p == 4 && action >= 70 && action < 70 + PARAMS) {
+    unsigned ki = params[action - 70].field;
     uint32_t state = 0, value = 0;
     int n = host->read_input(host->owner, text, sizeof text, &state);
     if (state == CUBE_INPUT_CANCELLED) return 0;
     if (state != CUBE_INPUT_ACCEPTED || n < 1 || n > 5 ||
-        cube_input_u32(text, (uint32_t)n, 0, limits[ki], &value))
+        cube_input_u32(text, (uint32_t)n, period_field(ki) ? 100 : 0, limits[ki], &value))
       failed = 1;
     else
       cfg[ki] = (uint16_t)value;
 
-  /* 页4: 恢复默认参数（所有7个核心参数） */
-  } else if (p == 4 && action == 55) {
-    for (unsigned j = 0; j < KEY_PARAM_COUNT; j++)
-      cfg[key_params[j]] = defaults[key_params[j]];
+  } else if (p == 4 && action >= 53 && action <= 55) {
+    for (unsigned j = 0; j < PARAMS; j++) {
+      if (action == 55 || (action == 54) == (j >= BUTTON_FIRST)) {
+        unsigned key = params[j].field;
+        cfg[key] = defaults[key];
+      }
+    }
 
   /* 页5: 控制按钮样式（0官方 / 1模糊 / 2=s541同款按钮） */
   } else if (p == 5 && action >= 10 && action <= 12) {
     cfg[STYLE] = action - 10;
     /* s541 要求官方布局（非蜂窝）；切换时退出蜂窝 */
     if (cfg[STYLE] == 2 && cfg[GRID] == 8)
-      cfg[GRID] = 0;
+      cfg[GRID] = cfg[LAST_GRID];
 
   } else {
     return -22;
@@ -453,8 +477,7 @@ static int32_t event(uint32_t p, uint32_t action) {
   if (!failed) {
     int changed  = old[GRID] != cfg[GRID];
     int rc       = changed ? set_grid(cfg[GRID]) : 0;
-    /* 只在会影响模糊输出时重新 apply（布局变化不需要） */
-    int repaint  = p != 1;
+    int repaint = p != 1 || ((old[GRID] == 8) != (cfg[GRID] == 8) && cfg[STYLE]);
     int applied  = !rc && (!repaint || !apply());
     if (!applied ||
         storage.write_config(host->owner, (const uint8_t *)cfg, sizeof cfg)) {
