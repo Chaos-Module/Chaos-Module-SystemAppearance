@@ -52,6 +52,10 @@ static int32_t legacy(uint32_t o, uint32_t slot, uint8_t *v, uint32_t n) {
   assert(o == 33);
   if (!legacy_enabled)
     return -2;
+  if ((slot == 3 || slot == 6) && n >= 1 && legacy_enabled == 4) {
+    *v = 1;
+    return 1;
+  }
   if (slot == 7 && n >= 1 && legacy_enabled == 3) {
     *v = 3;
     return 1;
@@ -199,7 +203,19 @@ int main(void) {
          pixels[3] == 255);
   assert(!event(4, 30) && !event(4, 70) && cfg[INTENSITY] == 40);
   assert(!event(4, 55) && cfg[INTENSITY] == defaults[INTENSITY]);
-  assert(areas == 31 && glass_filter);
+  assert(areas == 15 && !glass_filter && !cfg[GLASS] && !cfg[STYLE]);
+  assert(!event(3, 23) && areas == 31 && glass_filter);
+  assert(!event(3, 25) && cfg[STYLE] == 1 && areas == 63);
+  assert(!event(5, 12) && cfg[STYLE] == 2 && areas == (128 | 31));
+  assert(!event(3, 25) && cfg[STYLE] == 1 && areas == 63);
+  assert(!event(3, 25) && !cfg[STYLE] && areas == 31);
+  assert(event(3, 26) < 0 && areas == 31);
+  assert(!event(1, 10) && live && flags == 8);
+  fail_save = 1;
+  assert(!event(3, 25) && failed && live && !cfg[STYLE] && flags == 8);
+  fail_save = 0;
+  assert(!event(3, 25) && !live && flags == 7 && areas == 63);
+  assert(!event(5, 10) && !cfg[STYLE] && areas == 31);
   assert(!event(3, 20) && areas == 23 && glass_filter);
   cfg[BUTTON_TINT] = 100;
   cfg[BUTTON_RED] = 239;
@@ -276,6 +292,9 @@ int main(void) {
   legacy_enabled = 3;
   assert(!activate(h) && cfg[MODE] == 1 && attached && interval == 500);
   assert(!stop());
+  legacy_enabled = 4;
+  assert(!activate(h) && cfg[GLASS] == 1 && cfg[STYLE] == 1);
+  assert(!event(2, 11) && areas == 63 && !stop());
   legacy_enabled = 2;
   saved_size = 26;
   saved[GRID] = 4;

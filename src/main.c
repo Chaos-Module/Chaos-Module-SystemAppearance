@@ -49,7 +49,7 @@ enum {
 
 static const uint16_t defaults[COUNT] = {
     0, 1, 12, 70, 100, 100, 100, 0,  0,   0,  0, 500, 7, 1, 1,
-    1, 1, 0,  12, 31,  75,  38,  75, 100, 0,  0, 0,   0, 500, 7};
+    1, 0, 0,  12, 31,  75,  38,  75, 100, 0,  0, 0,   0, 500, 7};
 /* STYLE: 0=官方 1=模糊 2=s541同款按钮（bit7→Core controls::selector） */
 static const uint16_t limits[COUNT] = {
     3, 1, 40, 200, 100, 200, 200, 255, 255, 255, 100, 5000, 8, 1, 1,
@@ -87,8 +87,18 @@ static const char *const modes[] = {
 /* 控制按钮样式：0=官方 1=模糊(bit5) 2=s541同款按钮(bit7) */
 static const char *const styles[] = {"官方", "模糊", "s541同款按钮"};
 static const char *const zones[] = {
-    "通知列表", "启动器", "控制中心", "控制中心按钮", "小部件"};
-static const uint8_t zone_fields[] = {NOTICE, LAUNCHER, CONTROL, GLASS, WIDGET};
+    "通知列表", "启动器", "控制中心", "控制中心按钮", "小部件", "启动器按钮"};
+static const uint8_t zone_fields[] = {NOTICE, LAUNCHER, CONTROL, GLASS, WIDGET, STYLE};
+enum { ZONES = sizeof(zones) / sizeof(*zones) };
+_Static_assert(ZONES == sizeof(zone_fields) / sizeof(*zone_fields), "zone map");
+
+/* The sixth switch and the style radio group share one persisted value.
+ * Selecting either custom control needs the stock layout button anchor. */
+static void select_style(uint16_t style) {
+  cfg[STYLE] = style;
+  if (style && cfg[GRID] == 8)
+    cfg[GRID] = cfg[LAST_GRID];
+}
 
 /* 应用列表效果选项（启动器布局） */
 static const char *const effects[] = {"蜂窝视图", "缩放同RW6", "排距同RW6",
@@ -348,10 +358,10 @@ static int32_t render(uint32_t p, const cube_ui_v1 *u) {
 
   /* ── 页3: 模糊区域 ──────────────────────────────────────────── */
   } else if (p == 3) {
-    for (int i = 0; i < 5; i++)
+    for (unsigned i = 0; i < ZONES; i++)
       u->row(u->parent, zones[i], NULL, 20 + i,
              CUBE_ROW_SWITCH | CUBE_ROW_AFTER(8) |
-                 (cfg[zone_fields[i]] ? CUBE_ROW_CHECKED : 0));
+                 (cfg[zone_fields[i]] == 1 ? CUBE_ROW_CHECKED : 0));
 
   } else if (p == 4) {
     for (unsigned i = 0; i < PARAMS; i++) {
@@ -440,8 +450,12 @@ static int32_t event(uint32_t p, uint32_t action) {
     cfg[MODE] = action - 10;
 
   /* 页3: 模糊区域开关 */
-  } else if (p == 3 && action >= 20 && action <= 24) {
-    cfg[zone_fields[action - 20]] ^= 1;
+  } else if (p == 3 && action >= 20 && action < 20 + ZONES) {
+    unsigned field = zone_fields[action - 20];
+    if (field == STYLE)
+      select_style(cfg[STYLE] != 1);
+    else
+      cfg[field] ^= 1;
 
   /* 页4: 模糊参数 — 点击参数行打开数字键盘 */
   } else if (p == 4 && action >= 30 && action < 30 + PARAMS) {
@@ -470,10 +484,7 @@ static int32_t event(uint32_t p, uint32_t action) {
 
   /* 页5: 控制按钮样式（0官方 / 1模糊 / 2=s541同款按钮） */
   } else if (p == 5 && action >= 10 && action <= 12) {
-    cfg[STYLE] = action - 10;
-    /* s541 要求官方布局（非蜂窝）；切换时退出蜂窝 */
-    if (cfg[STYLE] == 2 && cfg[GRID] == 8)
-      cfg[GRID] = cfg[LAST_GRID];
+    select_style((uint16_t)(action - 10));
 
   } else {
     return -22;
