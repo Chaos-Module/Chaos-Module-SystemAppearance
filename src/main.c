@@ -60,6 +60,8 @@ static uint16_t cfg[COUNT];
 extern int32_t appearance_import(const uint8_t *, uint32_t, uint16_t *);
 extern int32_t appearance_filter(uint8_t *, uint32_t, uint32_t,
                                  const uint16_t *);
+extern int32_t appearance_buttons(uint8_t *, uint32_t, uint32_t,
+                                  const uint16_t *);
 extern int32_t appearance_import_glass(const uint8_t *, uint32_t, uint16_t *);
 extern void    appearance_curves(uint32_t, float *);
 extern uint32_t appearance_camera(uint32_t, uint32_t, int32_t, int32_t,
@@ -75,7 +77,7 @@ static int32_t button_filter(uint8_t *pixels, uint32_t w, uint32_t h) {
       cfg[BUTTON_SAT],    cfg[BUTTON_CONTRAST],
       cfg[BUTTON_RED],    cfg[BUTTON_GREEN],   cfg[BUTTON_BLUE],
       cfg[BUTTON_TINT],   cfg[BUTTON_PERIOD]};
-  return appearance_filter(pixels, w, h, params);
+  return appearance_buttons(pixels, w, h, params);
 }
 
 /* ── 界面字符串 ───────────────────────────────────────────────── */
@@ -177,6 +179,7 @@ static int apply(void) {
   }
   int background = mask && mode != 3;
   int glass = flags & 48;
+  if (glass) flags |= CUBE_SCENE_BUTTON_ATLAS;
   return scene->scene_split(host->owner, flags,
       background && mode == 1 ? cfg[PERIOD] : 0,
       background ? filter : NULL, glass ? button_filter : NULL,

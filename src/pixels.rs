@@ -54,6 +54,15 @@ fn percent(value: i32) -> i32 {
 }
 
 pub fn filter(pixels: &mut Frame, options: &[u16; 12]) -> bool {
+    if !valid(options) {
+        return false;
+    }
+    blur(pixels, u32::from(options[2]));
+    color(pixels, options);
+    true
+}
+
+pub fn valid(options: &[u16; 12]) -> bool {
     let [_, _, radius, light, alpha, sat, contrast, r, g, b, tint, _] = options.map(i32::from);
     if radius > 40
         || light > 200
@@ -65,7 +74,11 @@ pub fn filter(pixels: &mut Frame, options: &[u16; 12]) -> bool {
     {
         return false;
     }
-    blur(pixels, radius as u32);
+    true
+}
+
+pub fn color(pixels: &mut [[u8; 4]], options: &[u16; 12]) {
+    let [_, _, _, light, alpha, sat, contrast, r, g, b, tint, _] = options.map(i32::from);
     // Prepare once per changed frame. Rounding/clamping between stages is
     // observable in dark areas and on strongly saturated watch faces.
     let mut tone = [[0u8; 256]; 3];
@@ -85,5 +98,4 @@ pub fn filter(pixels: &mut Frame, options: &[u16; 12]) -> bool {
         }
         px[3] = percent(255 * alpha) as u8;
     }
-    true
 }

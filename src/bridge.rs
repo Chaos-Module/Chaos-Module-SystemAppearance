@@ -64,3 +64,30 @@ pub unsafe extern "C" fn appearance_import_glass(
     out.write([6, 2, 3, 4, 14, 15, 16, 17, 18, 19, 5].map(|i| cfg[i] as u16));
     0
 }
+
+/// Split scene SDK. The host interpolates before the button color transform,
+/// so high contrast and clipped tints do not shift the boundary between colors.
+#[no_mangle]
+pub unsafe extern "C" fn appearance_buttons(
+    data: *mut u8,
+    w: u32,
+    h: u32,
+    options: *const [u16; 12],
+) -> i32 {
+    if data.is_null() || options.is_null() || !options.is_aligned() {
+        return -22;
+    }
+    let settings = options.read();
+    if !valid(&settings) {
+        return -22;
+    }
+    match (w, h) {
+        (84, 120) => blur(&mut *data.cast::<Frame>(), u32::from(settings[2])),
+        (168, 240) => color(
+            core::slice::from_raw_parts_mut(data.cast::<[u8; 4]>(), AREA * 4),
+            &settings,
+        ),
+        _ => return -22,
+    }
+    0
+}
