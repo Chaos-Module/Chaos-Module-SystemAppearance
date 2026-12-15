@@ -3,9 +3,9 @@
  * 页面布局：
  *   0 系统美化（主菜单）  1 应用列表设置  2 模糊模式
  *   3 模糊区域           4 模糊参数      5 控制按钮样式
- *   6 重启后设置
+ *   6 重启后设置  7–11 字体、图标、删除确认和应用图标
  */
-#include "cube_theme.h"
+#include "catalog.h"
 
 static const cube_surface_host      *api;
 static const cube_grid_host         *grid_host;
@@ -123,8 +123,9 @@ static int period_field(unsigned i) {
 static const char *title(uint32_t page) {
   static const char *const pages[] = {
       "系统美化", "应用列表设置", "模糊模式",  "模糊区域",
-      "模糊参数", "控制按钮样式", "重启后设置"};
-  return page < 7 ? pages[page] : NULL;
+      "模糊参数", "控制按钮样式", "重启后设置", "更换字体", "更换图标",
+      "删除字体", "删除图标包", "应用图标"};
+  return page < PAGE_COUNT ? pages[page] : NULL;
 }
 
 /* ── 启动器布局 ───────────────────────────────────────────────── */
@@ -204,7 +205,7 @@ static void migrate(uint32_t owner, int bytes) {
 /* ── 激活 ──────────────────────────────────────────────────────── */
 static int32_t activate(const cube_host_v1 *h) {
   if (!cube_dev(h) || h->size < sizeof(cube_split_scene_host) ||
-      !h->open_page || !h->request_numeric || !h->read_input)
+      !h->open_page || !h->redraw || !h->request_numeric || !h->read_input)
     return -71;
   const cube_surface_host *bridge = (const void *)h;
   scene     = (const void *)h;
@@ -253,6 +254,13 @@ static int32_t activate(const cube_host_v1 *h) {
     host = NULL;
     return -16;
   }
+  int rc = attach_catalogs(h);
+  if (rc) {
+    set_grid(0);
+    scene->scene_split(h->owner, 0, 0, NULL, NULL, 0, 0);
+    host = NULL;
+    return rc;
+  }
   failed = 0;
   return 0;
 }
@@ -265,14 +273,23 @@ static int32_t stop(void) {
     apply();
     return -16;
   }
-  api = host = NULL;
+  if (detach_catalogs()) {
+    set_grid(cfg[GRID]);
+    apply();
+    return -16;
+  }
+  api = NULL;
+  host = NULL;
   return 0;
 }
 
 /* ── 渲染 ──────────────────────────────────────────────────────── */
 static int32_t render(uint32_t p, const cube_ui_v1 *u) {
-  if (!host || p >= 7 ||
-      cube_layout(u, host->owner,
+  if (!host || !u || u->owner != host->owner || p >= PAGE_COUNT)
+    return -22;
+  if (p >= FONTS)
+    return catalog_render(p, u);
+  if (cube_layout(u, host->owner,
                   /* 应用列表/控制按钮用略宽标题偏移，其余居中 */
                   (p == 1 || p == 5) ? 11 : (p ? 3 : 0),
                   p == 5 ? 5 : 2))
@@ -280,14 +297,9 @@ static int32_t render(uint32_t p, const cube_ui_v1 *u) {
 
   /* ── 页0: 系统美化主菜单 ─────────────────────────────────────── */
   if (p == 0) {
-    int fonts = theme(THEME_AVAILABLE, THEME_FONT,  0) > 0;
-    int icons = theme(THEME_AVAILABLE, THEME_ICONS, 0) > 0;
-    if (fonts || icons)
-      u->row(u->parent, "字体&图标", NULL, 0, CUBE_ROW_INFO | CUBE_ROW_HEADING);
-    if (fonts)
-      u->row(u->parent, "更换字体", NULL, 7, CUBE_ROW_LINK | CUBE_ROW_AFTER(6));
-    if (icons)
-      u->row(u->parent, "更换图标", NULL, 8, CUBE_ROW_LINK | CUBE_ROW_AFTER(6));
+    u->row(u->parent, "字体&图标", NULL, 0, CUBE_ROW_INFO | CUBE_ROW_HEADING);
+    u->row(u->parent, "更换字体", NULL, FONTS, CUBE_ROW_LINK | CUBE_ROW_AFTER(6));
+    u->row(u->parent, "更换图标", NULL, ICONS, CUBE_ROW_LINK | CUBE_ROW_AFTER(6));
     u->row(u->parent, "启动器设置", NULL, 0, CUBE_ROW_INFO | CUBE_ROW_HEADING);
     u->row(u->parent, "应用列表设置", NULL, 1, CUBE_ROW_LINK);
     u->row(u->parent, "控制按钮样式", NULL, 5, CUBE_ROW_LINK);
@@ -369,8 +381,10 @@ static int32_t event(uint32_t p, uint32_t action) {
   failed = 0;
 
   /* 字体/图标入口（主菜单 → theme 管理页） */
-  if (p == 0 && (action == 7 || action == 8))
-    return theme(THEME_OPEN, action - 6, 0);
+  if (p >= FONTS)
+    return catalog_event(p, action);
+  if (p == 0 && (action == FONTS || action == ICONS))
+    return host->open_page(host->owner, action);
   /* 重启后设置开关 */
   if (p == 6 && action >= 91 && action <= 93) {
     int flags = theme(THEME_RESTORE, THEME_SETTINGS, 0);
@@ -457,5 +471,5 @@ static int32_t event(uint32_t p, uint32_t action) {
 /* ── 插件描述符 ───────────────────────────────────────────────── */
 const cube_plugin_v1 cube_plugin = {
     sizeof(cube_plugin_v1), CUBE_DESCRIPTOR_MAGIC, 1,
-    "system_appearance", 7,
+    "system_appearance", PAGE_COUNT,
     activate, stop, title, render, event};
