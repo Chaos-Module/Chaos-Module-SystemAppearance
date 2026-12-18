@@ -12,7 +12,8 @@ static int32_t bind(uint32_t owner, uint32_t mask, uint32_t ms,
                     uint32_t opacity, uint32_t glass_ms) {
   glass_interval = glass_ms;
   assert(opacity <= 100);
-  areas = mask;
+  assert(((mask & CUBE_SCENE_BUTTON_ATLAS) != 0) == (buttons != NULL));
+  areas = mask & 255;
   glass_filter = buttons;
   assert(owner == 33);
   attached = fn;
@@ -204,7 +205,11 @@ int main(void) {
   cfg[BUTTON_PERIOD] = 1300;
   cfg[PERIOD] = 200;
   assert(!apply() && interval == 200 && glass_interval == 1300);
-  assert(!glass_filter(pixels, 84, 120) && pixels[0] == 0 && pixels[2] == 239);
+  static uint8_t atlas[168 * 240 * 4];
+  assert(!glass_filter(pixels, 84, 120) && pixels[3] == 255);
+  assert(!glass_filter(atlas, 168, 240) && atlas[0] == 0 && atlas[2] == 239);
+  assert(!event(3, 25) && cfg[STYLE] == 1 && areas == 55);
+  assert(!event(3, 25) && cfg[STYLE] == 0 && areas == 23);
   assert(!event(4, 53) && interval == 500 && glass_interval == 1300 &&
          cfg[BUTTON_RED] == 239);
   assert(!event(4, 54) && glass_interval == 500 && !cfg[BUTTON_RED]);
@@ -227,7 +232,8 @@ int main(void) {
   assert(!event(2, 10) && failed && attached && cfg[MODE] == 1);
   fail_save = 0;
   assert(!event(2, 12) && attached && !interval);
-  pixels[0] = 255;
+  for (unsigned i = 0; i < sizeof pixels; i += 4)
+    pixels[i] = 255;
   assert(!attached(pixels, 84, 120) && pixels[0] == 179);
   cfg[TINT] = 100;
   cfg[RED] = 251;

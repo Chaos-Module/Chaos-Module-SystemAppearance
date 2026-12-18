@@ -13,7 +13,6 @@ mod desktop_scale;
 mod honeycomb_layout;
 mod params;
 mod pixels;
-use core::ptr;
 use pixels::*;
 
 #[no_mangle]
@@ -34,35 +33,48 @@ pub unsafe extern "C" fn appearance_filter(
     w: u32,
     h: u32,
     options: *const [u16; 12],
+    button: u32,
 ) -> i32 {
-    if w != 84 || h != 120 || data.is_null() || options.is_null() {
+    let atlas = button != 0 && (w, h) == (168, 240);
+    if !atlas && (w, h) != (84, 120) || data.is_null() || options.is_null() {
         return -22;
     }
-    let &[mode, _, strength, brightness, opacity, saturation, contrast, red, green, blue, tint, _] =
+    let &[_, _, strength, brightness, opacity, saturation, contrast, red, green, blue, tint, _] =
         &*options;
-    let buffer = core::slice::from_raw_parts_mut(data, WIDTH * HEIGHT * 4);
-    for i in 0..WIDTH * HEIGHT {
-        ptr::copy(data.add(i * 4), data.add(i * 3), 3);
-    }
-    if mode == 1 && strength != 0 {
-        let mut scratch = [0u8; SCRATCH_BYTES];
-        let mut job = BlurJob::new();
-        while !job.is_done() {
-            if job
-                .step(
-                    buffer,
-                    &mut scratch,
-                    MAX_BATCH_LINES,
-                    (strength as isize + 3) / 4,
-                )
-                .is_err()
-            {
-                return -22;
+    let count = (w * h) as usize;
+    let buffer = core::slice::from_raw_parts_mut(data, count * 4);
+    if !atlas {
+        for i in 0..WIDTH * HEIGHT {
+            buffer.copy_within(i * 4..i * 4 + 3, i * 3);
+        }
+        if strength != 0 {
+            let mut scratch = [0u8; SCRATCH_BYTES];
+            let mut job = BlurJob::new();
+            while !job.is_done() {
+                if job
+                    .step(
+                        buffer,
+                        &mut scratch,
+                        MAX_BATCH_LINES,
+                        (strength as isize + 3) / 4,
+                    )
+                    .is_err()
+                {
+                    return -22;
+                }
             }
         }
     }
-    for i in (0..WIDTH * HEIGHT).rev() {
-        let rgb = [buffer[3 * i], buffer[3 * i + 1], buffer[3 * i + 2]].map(i32::from);
+    // The host interpolates the button material between calls. Apply colour
+    // and opacity only once, after interpolation, to keep rounded edges clean.
+    for i in (0..count).rev() {
+        if !atlas && button != 0 {
+            buffer.copy_within(3 * i..3 * i + 3, 4 * i);
+            buffer[4 * i + 3] = 255;
+            continue;
+        }
+        let k = if atlas { 4 * i } else { 3 * i };
+        let rgb = [buffer[k], buffer[k + 1], buffer[k + 2]].map(i32::from);
         let gray = (rgb[0] * 29 + rgb[1] * 150 + rgb[2] * 77 + 128) >> 8;
         for (channel, color) in [blue, green, red].into_iter().enumerate() {
             let v = gray + (rgb[channel] - gray) * saturation as i32 / 100;
