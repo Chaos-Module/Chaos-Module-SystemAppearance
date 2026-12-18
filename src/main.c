@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-#include "cube_theme.h"
+#include "cube_theme_page.h"
+static cube_theme_page catalogs[2];
+enum { FONT_PAGE = 7, ICON_PAGE, FONT_DELETE, ICON_DELETE, APP_ICON, PAGES };
 static const cube_surface_host *api;
 static const cube_grid_host *grid_host;
 static const cube_split_scene_host *scene;
@@ -133,8 +135,9 @@ static const uint8_t restart_bits[] = {2, 1, 4};
 static const char *title(uint32_t page) {
   static const char *const pages[] = {
       "系统美化", "应用列表设置", "模糊模式",  "模糊区域",
-      "模糊参数", "控制按钮样式", "重启后设置"};
-  return page < 7 ? pages[page] : NULL;
+      "模糊参数", "控制按钮样式", "重启后设置", "更换字体", "更换图标",
+      "删除字体", "删除图标包", "应用图标"};
+  return page < PAGES ? pages[page] : NULL;
 }
 static int apply(void) {
   uint32_t mask = cfg[MODE] ? (cfg[LAUNCHER] | (cfg[CONTROL] << 1) |
@@ -175,7 +178,7 @@ static void migrate(uint32_t owner, int bytes) {
     cfg[GLASS] = b[0];
 }
 static int32_t activate(const cube_host_v1 *h) {
-  if (!cube_dev(h) || h->size < sizeof(cube_split_scene_host) ||
+  if (!cube_dev(h) || !cube_theme(h) ||
       !h->open_page || !h->request_numeric || !h->read_input)
     return -71;
   const cube_surface_host *bridge = (const void *)h;
@@ -223,6 +226,21 @@ static int32_t activate(const cube_host_v1 *h) {
     host = NULL;
     return -16;
   }
+  int rc = theme(THEME_ATTACH, THEME_SETTINGS, APP_ICON);
+  if (rc) {
+    set_grid(0);
+    scene->scene_split(host->owner, 0, 0, NULL, NULL, 0, 0);
+    host = NULL;
+    return rc;
+  }
+  for (unsigned k = 0; k < 2; ++k) {
+    catalogs[k].host = h;
+    catalogs[k].api = cube_theme(h);
+    catalogs[k].kind = THEME_FONT + k;
+    catalogs[k].confirm_page = FONT_DELETE + k;
+    catalogs[k].confirm = 0;
+    catalogs[k].error = 0;
+  }
   failed = 0;
   return 0;
 }
@@ -233,24 +251,47 @@ static int32_t stop(void) {
     apply();
     return -16;
   }
+  if (host && theme(THEME_DETACH, THEME_SETTINGS, 0)) {
+    set_grid(cfg[GRID]);
+    apply();
+    return -16;
+  }
+  catalogs[0].host = catalogs[1].host = NULL;
   api = NULL;
   host = NULL;
   return 0;
 }
+static int32_t render_icon(const cube_ui_v1 *u) {
+  if (!catalogs[1].host || cube_layout(u, catalogs[1].host->owner, 2, 2))
+    return -22;
+  static const char *const labels[] = {"原版", "动态", "暗色土豆", "暗色图标"};
+  int selected = theme_call(&catalogs[1], THEME_APP_GET, 0);
+  if (selected < 0)
+    return selected;
+  for (int i = 0; i < 4; i++)
+    u->row(u->parent, labels[i], NULL, 40 + i,
+           CUBE_ROW_RADIO | CUBE_ROW_AFTER(10) |
+               (i == selected ? CUBE_ROW_CHECKED : 0));
+  if (catalogs[1].error < 0)
+    u->row(u->parent, "图标未更改", NULL, 0, CUBE_ROW_INFO);
+  return 0;
+}
 static int32_t render(uint32_t p, const cube_ui_v1 *u) {
+  if (p == APP_ICON)
+    return render_icon(u);
+  if (p >= FONT_PAGE && p <= ICON_DELETE) {
+    unsigned k = (p - FONT_PAGE) & 1;
+    return theme_render(&catalogs[k], p >= FONT_DELETE, u,
+                        k ? "官方图标" : "官方字体");
+  }
   if (!host || p >= 7 ||
       cube_layout(u, host->owner, p == 1 || p == 5 ? 11 : (p ? 3 : 0),
                   p == 5 ? 5 : 2))
     return -22;
   if (!p) {
-    int fonts = theme(THEME_AVAILABLE, THEME_FONT, 0) > 0;
-    int icons = theme(THEME_AVAILABLE, THEME_ICONS, 0) > 0;
-    if (fonts || icons)
-      u->row(u->parent, "字体&图标", NULL, 0, CUBE_ROW_INFO | CUBE_ROW_HEADING);
-    if (fonts)
-      u->row(u->parent, "更换字体", NULL, 7, CUBE_ROW_LINK | CUBE_ROW_AFTER(6));
-    if (icons)
-      u->row(u->parent, "更换图标", NULL, 8, CUBE_ROW_LINK | CUBE_ROW_AFTER(6));
+    u->row(u->parent, "字体&图标", NULL, 0, CUBE_ROW_INFO | CUBE_ROW_HEADING);
+    u->row(u->parent, "更换字体", NULL, FONT_PAGE, CUBE_ROW_LINK | CUBE_ROW_AFTER(6));
+    u->row(u->parent, "更换图标", NULL, ICON_PAGE, CUBE_ROW_LINK | CUBE_ROW_AFTER(6));
     u->row(u->parent, "启动器设置", NULL, 0, CUBE_ROW_INFO | CUBE_ROW_HEADING);
     u->row(u->parent, "应用列表设置", NULL, 1, CUBE_ROW_LINK);
     u->row(u->parent, "控制按钮样式", NULL, 5, CUBE_ROW_LINK);
@@ -318,8 +359,15 @@ static int32_t event(uint32_t p, uint32_t action) {
   if (!host)
     return -13;
   failed = 0;
-  if (!p && (action == 7 || action == 8))
-    return theme(THEME_OPEN, action - 6, 0);
+  if (p == APP_ICON) {
+    if (action < 40 || action > 43)
+      return -22;
+    catalogs[1].error = theme_call(&catalogs[1], THEME_APP_SET, action - 40);
+    host->redraw(host->owner);
+    return 0;
+  }
+  if (p >= FONT_PAGE && p <= ICON_DELETE)
+    return theme_event(&catalogs[(p - FONT_PAGE) & 1], p >= FONT_DELETE, action);
   if (p == 6 && action >= 91 && action <= 93) {
     int flags = theme(THEME_RESTORE, THEME_SETTINGS, 0);
     failed = flags < 0 || theme(THEME_SAVE_RESTORE, THEME_SETTINGS,
@@ -327,7 +375,7 @@ static int32_t event(uint32_t p, uint32_t action) {
     host->redraw(host->owner);
     return 0;
   }
-  if (!p && action >= 1 && action <= 6)
+  if (!p && action >= 1 && action <= ICON_PAGE)
     return host->open_page(host->owner, action);
   uint16_t old[COUNT];
   uint8_t text[16];
@@ -389,7 +437,7 @@ const cube_plugin_v1 cube_plugin = {sizeof(cube_plugin_v1),
                                     CUBE_DESCRIPTOR_MAGIC,
                                     1,
                                     "system_appearance",
-                                    7,
+                                    PAGES,
                                     activate,
                                     stop,
                                     title,

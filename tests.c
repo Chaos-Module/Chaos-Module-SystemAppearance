@@ -95,8 +95,8 @@ static void check_rows(void) {
 }
 static void redraw(uint32_t owner) { assert(owner == 33); }
 static int32_t open_page(uint32_t owner, uint32_t p) {
-  assert(owner == 33 && p == 1);
-  return 0;
+  assert(owner == 33 && (p == 1 || p == 7 || p == 8));
+  return p == 1 ? 0 : (int)p + 14;
 }
 static int saved_size = -2;
 static uint16_t saved[COUNT];
@@ -114,12 +114,20 @@ static int32_t save(uint32_t o, const uint8_t *b, uint32_t n) {
     ((uint8_t *)saved)[i] = b[i];
   return 0;
 }
-static unsigned restart = 7;
+static unsigned restart = 7, active;
 static int32_t theme_stub(uint32_t owner, uint32_t op, uint32_t kind,
                           uint32_t value, cube_theme_list *list) {
   assert(owner == 33 && !list);
-  if (op == THEME_OPEN)
-    return kind == 1 ? 21 : 22;
+  if (op == THEME_ATTACH) {
+    assert(!active && kind == THEME_SETTINGS && value == APP_ICON);
+    active = 1;
+    return 0;
+  }
+  if (op == THEME_DETACH) {
+    assert(active && kind == THEME_SETTINGS);
+    active = 0;
+    return 0;
+  }
   assert(kind == THEME_SETTINGS);
   if (op == THEME_RESTORE)
     return restart;
@@ -152,6 +160,9 @@ int main(void) {
   assert(activate(h) < 0);
   h->size = sizeof(split);
   split.scene_split = bind;
+  assert(activate(h) == -71);
+  extended.theme = theme_stub;
+  h->size = sizeof extended;
   assert(!activate(h) && !event(0, 1));
   assert(flags == 7 && !live);
   check_rows();
