@@ -1,6 +1,6 @@
 # Chaos 系统美化
 
-0.8.0 面向小米手环 10 Pro 的 3.101.043 和 4.103.053 固件，依赖带主题服务的同批次 Core（宿主前缀至少 236 字节）。字体、图标和桌面样式随一个 `system_appearance.cube` 安装。页面调用 Chaos 共享组件，布局见 [P67 系统美化](https://www.figma.com/design/cZNPeF8Yc7roQqrffOHXr7/Chaos-Module?node-id=85-89)。
+0.8.2 面向小米手环 10 Pro 的 3.101.043 和 4.103.053 固件，依赖带主题服务的同批次 Core（宿主前缀至少 236 字节）。字体、图标和桌面样式随一个 `system_appearance.cube` 安装。页面调用 Chaos 共享组件，布局见 [P67 系统美化](https://www.figma.com/design/cZNPeF8Yc7roQqrffOHXr7/Chaos-Module?node-id=85-89)。
 
 ## 模糊和启动器
 
