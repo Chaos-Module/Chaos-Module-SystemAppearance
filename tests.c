@@ -1,4 +1,14 @@
 /* SPDX-License-Identifier: Apache-2.0 */
+#ifndef CHAOS_DISPLAY_WIDTH
+#define CHAOS_DISPLAY_WIDTH 336
+#define CHAOS_DISPLAY_HEIGHT 480
+#endif
+enum {
+  SAMPLE_W = (CHAOS_DISPLAY_WIDTH + 3) / 4,
+  SAMPLE_H = (CHAOS_DISPLAY_HEIGHT + 3) / 4,
+  ATLAS_W = CHAOS_DISPLAY_WIDTH / 2,
+  ATLAS_H = CHAOS_DISPLAY_HEIGHT / 2,
+};
 #include "src/main.c"
 #include <assert.h>
 #include <string.h>
@@ -195,10 +205,10 @@ int main(void) {
   denied = 0;
   assert(event(1, 14) < 0);
   assert(!event(2, 11) && attached && interval == 500);
-  static uint8_t pixels[84 * 120 * 4];
-  assert(attached(pixels, 84, 121) < 0);
+  static uint8_t pixels[SAMPLE_W * SAMPLE_H * 4];
+  assert(attached(pixels, SAMPLE_W, SAMPLE_H + 1) < 0);
   pixels[0] = 255;
-  assert(!attached(pixels, 84, 120));
+  assert(!attached(pixels, SAMPLE_W, SAMPLE_H));
   assert(pixels[0] > 0 && pixels[0] < 255 && pixels[4] > 0 && !pixels[1] &&
          pixels[3] == 255);
   assert(!event(4, 30) && !event(4, 70) && cfg[INTENSITY] == 40);
@@ -222,10 +232,10 @@ int main(void) {
   cfg[BUTTON_PERIOD] = 1300;
   cfg[PERIOD] = 200;
   assert(!apply() && interval == 200 && glass_interval == 1300);
-  static uint8_t atlas[168 * 240 * 4];
-  assert(!glass_filter(pixels, 84, 120) && !pixels[2]);
-  assert(glass_filter(atlas, 168, 239) < 0);
-  assert(!glass_filter(atlas, 168, 240) && !atlas[0] && atlas[2] == 239 &&
+  static uint8_t atlas[ATLAS_W * ATLAS_H * 4];
+  assert(!glass_filter(pixels, SAMPLE_W, SAMPLE_H) && !pixels[2]);
+  assert(glass_filter(atlas, ATLAS_W, ATLAS_H - 1) < 0);
+  assert(!glass_filter(atlas, ATLAS_W, ATLAS_H) && !atlas[0] && atlas[2] == 239 &&
          atlas[3] == 191 && atlas[sizeof atlas - 2] == 239);
   assert(!event(4, 53) && interval == 500 && glass_interval == 1300 &&
          cfg[BUTTON_RED] == 239);
@@ -250,18 +260,18 @@ int main(void) {
   fail_save = 0;
   static uint8_t reference[sizeof pixels];
   reference[0] = 255;
-  assert(!attached(reference, 84, 120));
+  assert(!attached(reference, SAMPLE_W, SAMPLE_H));
   assert(!event(3, 23) && !event(2, 12) && attached && !interval &&
          glass_filter && !glass_interval);
   memset(pixels, 0, sizeof pixels);
   pixels[0] = 255;
-  assert(!attached(pixels, 84, 120) && pixels[4] &&
+  assert(!attached(pixels, SAMPLE_W, SAMPLE_H) && pixels[4] &&
          !memcmp(pixels, reference, sizeof pixels));
   assert(!event(5, 12) && areas == (128 | 16 | 1) && !interval && !glass_interval);
   assert(!event(5, 10));
   cfg[TINT] = 100;
   cfg[RED] = 251;
-  assert(!attached(pixels, 84, 120) && pixels[0] == 0 && pixels[2] == 251);
+  assert(!attached(pixels, SAMPLE_W, SAMPLE_H) && pixels[0] == 0 && pixels[2] == 251);
   uint8_t bvp[17] = {'B', 'V', 'P', '1', 12, 0,   70, 0,  30,
                      0,   75,  0,   38,  0,  244, 1,  165};
   for (unsigned i = 0; i < 16; i++)

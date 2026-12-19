@@ -19,7 +19,13 @@ fn v3_precision_vectors_include_both_edges_and_retain_input_alpha() {
             ((j * 31 + j / 7 + 11 * j / WIDTH) % 251) as u8
         })
     });
-    for (radius, expected) in [(1, 0x90dc984d), (12, 0x149b0aa4), (40, 0x46a12448)] {
+    let expected = match (WIDTH, HEIGHT, ATLAS_W, ATLAS_H) {
+        (84, 120, 168, 240) => [0x90dc984d, 0x149b0aa4, 0x46a12448],
+        // Independent scalar Q12 reference, including the partial bottom tile.
+        (108, 129, 216, 257) => [0x3e316d8a, 0xbfdd26e6, 0x25350f2a],
+        _ => panic!("unexpected scene dimensions"),
+    };
+    for (radius, expected) in [1, 12, 40].into_iter().zip(expected) {
         let mut frame = original;
         blur(&mut frame, radius);
         assert_eq!(fingerprint(&frame), expected);

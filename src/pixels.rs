@@ -1,8 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 //! P67 V3 filter characteristics, measured on the old 84×120 precision path.
 //! A single scan iterator handles all four directions. BGRA stays in place.
-pub const WIDTH: usize = 84;
-pub const HEIGHT: usize = 120;
+// V3 uses one sample per 4x4 screen pixels. A partial bottom tile is
+// edge-extended only by the producer. The button atlas stays exactly 1:2.
+pub const DISPLAY: (usize, usize) = if cfg!(feature = "display-432x514") {
+    (432, 514)
+} else {
+    (336, 480)
+};
+pub const WIDTH: usize = DISPLAY.0.div_ceil(4);
+pub const HEIGHT: usize = DISPLAY.1.div_ceil(4);
+pub const ATLAS_W: usize = DISPLAY.0 / 2;
+pub const ATLAS_H: usize = DISPLAY.1 / 2;
 pub const AREA: usize = WIDTH * HEIGHT;
 pub type Frame = [[u8; 4]; AREA];
 

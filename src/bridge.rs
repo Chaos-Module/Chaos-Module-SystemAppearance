@@ -81,10 +81,10 @@ pub unsafe extern "C" fn appearance_buttons(
     if !valid(&settings) {
         return -22;
     }
-    match (w, h) {
-        (84, 120) => blur(&mut *data.cast::<Frame>(), u32::from(settings[2])),
-        (168, 240) => color(
-            core::slice::from_raw_parts_mut(data.cast::<[u8; 4]>(), AREA * 4),
+    match (w as usize, h as usize) {
+        (WIDTH, HEIGHT) => blur(&mut *data.cast::<Frame>(), u32::from(settings[2])),
+        (ATLAS_W, ATLAS_H) => color(
+            core::slice::from_raw_parts_mut(data.cast::<[u8; 4]>(), ATLAS_W * ATLAS_H),
             &settings,
         ),
         _ => return -22,
