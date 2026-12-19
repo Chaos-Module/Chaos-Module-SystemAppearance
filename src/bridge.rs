@@ -9,7 +9,10 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
 }
 
 mod camera;
+#[cfg(not(feature = "display-432x514"))]
 mod desktop_scale;
+#[cfg(feature = "display-432x514")]
+mod wide_scale;
 mod honeycomb_layout;
 mod params;
 mod pixels;

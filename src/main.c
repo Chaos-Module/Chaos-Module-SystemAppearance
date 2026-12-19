@@ -6,6 +6,9 @@
  *   6 重启后设置  7–11 字体、图标、删除确认和应用图标
  */
 #include "catalog.h"
+#if CHAOS_DISPLAY_WIDTH == 432
+#include "cube_grid_planes.h"
+#endif
 
 static const cube_surface_host      *api;
 static const cube_grid_host         *grid_host;
@@ -101,8 +104,12 @@ static void select_style(uint16_t style) {
 }
 
 /* 应用列表效果选项（启动器布局） */
+#if CHAOS_DISPLAY_WIDTH == 432
+static const char *const effects[] = {"蜂窝视图", "边缘缩放", "动态排距", "边缘内缩"};
+#else
 static const char *const effects[] = {"蜂窝视图", "缩放同RW6", "排距同RW6",
                                       "内缩同RW6"};
+#endif
 static const uint8_t grid_bits[] = {8, 1, 2, 4};
 
 /* Both modes edit this one list. Field IDs are independent of row order. */
@@ -160,14 +167,29 @@ static uint16_t read_grid(uint32_t owner) {
     return raw[0];
   return 7;
 }
+static int release_grid(void) {
+  return grid_host->grid(host->owner, NULL, NULL);
+}
 static int set_grid(uint16_t mask) {
   if (mask == 8)
     return grid_host->grid(host->owner, NULL, appearance_camera);
+#if CHAOS_DISPLAY_WIDTH == 432
+  /* All three effects already match the stock four-column watch. */
+  if (mask == 7)
+    return release_grid();
+  const cube_grid_planes_host *wide = cube_grid_planes(host);
+  if (!wide)
+    return -95;
+  float planes[3 * 7 * 4 * 2];
+  appearance_curves(mask, planes);
+  return wide->grid_planes(host->owner, 4, sizeof planes / sizeof *planes, planes);
+#else
   if (!mask)
-    return grid_host->grid(host->owner, NULL, NULL);
+    return release_grid();
   float curves[126];
   appearance_curves(mask, curves);
   return grid_host->grid(host->owner, curves, NULL);
+#endif
 }
 
 /* The selector uses the published launcher background. It must never
@@ -235,6 +257,10 @@ static int32_t activate(const cube_host_v1 *h) {
   grid_host = (const void *)h;
   if (!grid_host->grid || !scene->scene_split)
     return -95;
+#if CHAOS_DISPLAY_WIDTH == 432
+  if (!cube_grid_planes(h))
+    return -95;
+#endif
   api = bridge;
 
   uint8_t raw[sizeof cfg];
@@ -286,7 +312,7 @@ static int32_t activate(const cube_host_v1 *h) {
   }
   int rc = attach_catalogs(h);
   if (rc) {
-    set_grid(0);
+    release_grid();
     scene->scene_split(h->owner, 0, 0, NULL, NULL, 0, 0);
     host = NULL;
     return rc;
@@ -299,7 +325,7 @@ static int32_t activate(const cube_host_v1 *h) {
 static int32_t stop(void) {
   if (host && scene->scene_split(host->owner, 0, 0, NULL, NULL, 0, 0))
     return -16;
-  if (host && set_grid(0)) {
+  if (host && release_grid()) {
     apply();
     return -16;
   }

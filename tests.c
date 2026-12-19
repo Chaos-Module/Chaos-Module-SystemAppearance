@@ -44,6 +44,17 @@ static int32_t read_value(uint32_t o, uint8_t *b, uint32_t n, uint32_t *state) {
 }
 static cube_grid_model live;
 static int flags, legacy_enabled;
+enum { STOCK = CHAOS_DISPLAY_WIDTH == 432 ? 7 : 0 };
+#if CHAOS_DISPLAY_WIDTH == 432
+static int32_t register_planes(uint32_t owner, uint32_t cols, uint32_t n, const float *p) {
+  assert(owner == 33 && cols == 4 && n == 168 && p);
+  if (denied)
+    return -5;
+  flags = (p[113] == 256.f ? 0 : 1) | (p[57] == -58.f ? 0 : 2) | (p[1] == 56.f ? 0 : 4);
+  live = NULL;
+  return 0;
+}
+#endif
 static int32_t register_grid(uint32_t owner, const float *tables,
                              cube_grid_model model) {
   assert(owner == 33 && !(model && tables));
@@ -55,7 +66,7 @@ static int32_t register_grid(uint32_t owner, const float *tables,
     flags = (tables[85] == 256.0f ? 0 : 1) | (tables[43] == -46.0f ? 0 : 2) |
             (tables[1] == 54.f ? 0 : 4);
   } else
-    flags = model ? 8 : 0;
+    flags = model ? 8 : STOCK;
   return 0;
 }
 static int32_t legacy(uint32_t o, uint32_t slot, uint8_t *v, uint32_t n) {
@@ -152,7 +163,12 @@ static int32_t theme_stub(uint32_t owner, uint32_t op, uint32_t kind,
   return 0;
 }
 int main(void) {
+#if CHAOS_DISPLAY_WIDTH == 432
+  cube_grid_planes_host wide = {0};
+#define extended wide.prefix.prefix.prefix.prefix.prefix.base.base
+#else
   cube_theme_host extended = {0};
+#endif
 #define split extended.base
 #define model split.base.base
 #define service model.base.base.base
@@ -179,6 +195,12 @@ int main(void) {
   assert(activate(h) < 0 && !flags);
   extended.theme = theme_stub;
   h->size = sizeof extended;
+#if CHAOS_DISPLAY_WIDTH == 432
+  assert(activate(h) < 0);
+  h->size = sizeof wide;
+  assert(activate(h) < 0);
+  wide.grid_planes = register_planes;
+#endif
   assert(!activate(h) && !event(0, 1));
   assert(flags == 7 && !live);
   check_rows();
@@ -292,13 +314,13 @@ int main(void) {
          cfg[BUTTON_RED] == 221);
   bvp[4]++;
   assert(appearance_import(bvp, sizeof bvp, cfg + INTENSITY) < 0);
-  assert(!stop() && !attached && event(1, 11) < 0 && !flags);
+  assert(!stop() && !attached && event(1, 11) < 0 && flags == STOCK);
   legacy_enabled = 1;
   assert(!activate(h) && flags == 3);
-  assert(!stop() && !flags);
+  assert(!stop() && flags == STOCK);
   legacy_enabled = 2;
   assert(!activate(h) && live && flags == 8);
-  assert(!stop() && !live && !flags);
+  assert(!stop() && !live && flags == STOCK);
   legacy_enabled = 3;
   assert(!activate(h) && cfg[MODE] == 1 && attached && interval == 500);
   assert(!stop());
@@ -331,7 +353,6 @@ int main(void) {
   assert(activate(h) == -22);
   saved[BUTTON_PERIOD] = 100;
   extended.theme = theme_stub;
-  h->size = sizeof extended;
   assert(!activate(h));
   assert(!event(0, 7) && opened == FONTS);
   assert(!event(0, 8) && opened == ICONS);

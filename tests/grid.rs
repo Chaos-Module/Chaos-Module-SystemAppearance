@@ -573,3 +573,34 @@ fn independent_rw6_switches() {
         }
     }
 }
+
+#[path = "../src/wide_scale.rs"]
+mod wide;
+#[test]
+fn four_columns_follow_each_switch_without_touching_the_next_plane() {
+    for mask in 0..8u32 {
+        let mut p = [f32::NAN; 170];
+        unsafe { wide::appearance_curves(mask, p.as_mut_ptr().add(1)) };
+        assert!(p[0].is_nan() && p[169].is_nan());
+        for row in 0..7 {
+            for col in 0..4 {
+                let i = 1 + (row * 4 + col) * 2;
+                let eval = |axis: usize, at: f32| p[i+axis*56]*at + p[i+axis*56+1];
+                let x = eval(0, row as f32 * 73.);
+                let y = eval(1, row as f32 * 73.);
+                let zoom = eval(2, y);
+                let outer = col == 0 || col == 3;
+                let edge = row < 2 || row > 4;
+                let ex = if edge && mask & 4 != 0 { [71.,166.,267.,362.] } else { [56.,163.,270.,376.] };
+                let ey = if mask & 2 == 0 { row as f32 * 105. - 58. }
+                    else if outer { [20.,64.,152.,257.,362.,450.,489.][row] }
+                    else { [20.,59.,152.,257.,362.,455.,494.][row] };
+                let ez = if mask & 1 == 0 { 256. }
+                    else if row == 0 || row == 6 { 0. }
+                    else if !edge { 256.667 }
+                    else if outer { 170.667 } else { 202.667 };
+                assert!((x - ex[col]).abs() < 0.001 && (y - ey).abs() < 0.001 && (zoom - ez).abs() < 0.001);
+            }
+        }
+    }
+}
