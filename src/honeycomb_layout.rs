@@ -4,8 +4,8 @@
 //! Integer-only hexagonal launcher geometry and pointer state. No firmware I/O.
 
 pub(crate) const MAX_ICONS: usize = 128;
-pub(crate) const WIDTH: i32 = 336;
-pub(crate) const HEIGHT: i32 = 480;
+pub(crate) const WIDTH: i32 = if cfg!(feature = "display-432x514") { 432 } else { 336 };
+pub(crate) const HEIGHT: i32 = if cfg!(feature = "display-432x514") { 514 } else { 480 };
 const ONE: i32 = 256;
 const DRAG_THRESHOLD: i32 = 10;
 pub(crate) const ZOOM_MIN: i32 = 128;

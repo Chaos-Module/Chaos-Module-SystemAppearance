@@ -186,8 +186,8 @@ int main(void) {
   check_rows();
   cube_grid_frame f = {0};
   live(CUBE_GRID_FRAME, 0, 0, 0, &f);
-  assert(f.visible && f.x == 168 && f.y == 240);
-  live(CUBE_GRID_PRESS, 0, 168, 240, NULL);
+  assert(f.visible && f.x == CHAOS_DISPLAY_WIDTH / 2 && f.y == CHAOS_DISPLAY_HEIGHT / 2);
+  live(CUBE_GRID_PRESS, 0, f.x, f.y, NULL);
   assert(live(CUBE_GRID_DRAG, 50, 45, 30, NULL));
   live(CUBE_GRID_RELEASE, 0, 0, 0, NULL);
   assert(!live(CUBE_GRID_CLICKABLE, 0, 0, 0, NULL));
