@@ -66,8 +66,8 @@ static int32_t register_grid(uint32_t owner, const float *tables,
     flags = (tables[85] == 256.0f ? 0 : 1) | (tables[43] == -46.0f ? 0 : 2) |
             (tables[1] == 54.f ? 0 : 4);
   } else
-    flags = model == appearance_vertical_camera ? 9 : model ? 8 : STOCK;
-  if (model) assert(model(CUBE_GRID_RESET, 0, 0, 0, NULL) == (flags == 9 ? 2u : 1u));
+    flags = model == appearance_dynamic_camera ? 10 : model == appearance_vertical_camera ? 9 : model ? 8 : STOCK;
+  if (model) assert(model(CUBE_GRID_RESET, 0, 1, 0, NULL) == (flags == 10 ? 3u : flags == 9 ? 2u : 1u));
   return 0;
 }
 static int32_t legacy(uint32_t o, uint32_t slot, uint8_t *v, uint32_t n) {
@@ -104,10 +104,11 @@ static unsigned rows;
 static uint32_t row(uint32_t parent, const char *name, const char *value,
                     uint32_t action, uint32_t style) {
   (void)parent;
-  static const unsigned actions[] = {10, 14, 11, 12, 13};
-  assert(rows < 5 && action == actions[rows] && name && !value);
+  static const unsigned actions[] = {10, 14, 15, 11, 12, 13};
+  assert(rows < 6 && action == actions[rows] && name && !value);
   if (rows == 1) assert(!strcmp(name, "OS26蜂窝"));
-  int checked = rows < 2 ? flags == 8 + (int)rows : flags < 8 && (flags & (1 << (rows - 2)));
+  if (rows == 2) assert(!strcmp(name, "OS27蜂窝"));
+  int checked = rows < 3 ? flags == 8 + (int)rows : flags < 8 && (flags & (1 << (rows - 3)));
   assert(style == (CUBE_ROW_SWITCH | CUBE_ROW_AFTER(8) |
                    (checked ? CUBE_ROW_CHECKED : 0)));
   rows++;
@@ -126,7 +127,7 @@ static void check_rows(void) {
   u->row = row;
   ((cube_page_layout_ui_v1 *)(void *)u)->configure_page = layout;
   rows = 0;
-  assert(!render(1, u) && rows == 5);
+  assert(!render(1, u) && rows == 6);
 }
 static void redraw(uint32_t owner) { assert(owner == 33); }
 static unsigned opened;
@@ -229,7 +230,16 @@ int main(void) {
   denied = 1;
   assert(!event(1, 12) && failed && flags == 7 && cfg[GRID] == 7);
   denied = 0;
-  assert(event(1, 15) < 0);
+  assert(event(1, 16) < 0);
+  assert(!event(1, 15) && live && flags == 10 && saved[LAST_GRID] == 7);
+  check_rows();
+  for (int i=0;i<39;i++) assert(live(CUBE_GRID_IDENTITY, i, 100+i, 39, NULL));
+  assert(live(CUBE_GRID_PRESENT,39,0,0,&f) && f.visible);
+  assert(live(CUBE_GRID_FOREGROUND,117,0,0,NULL));
+  assert(live(CUBE_GRID_FRAME,17,39,0,&f) && f.visible && f.x == CHAOS_DISPLAY_WIDTH/2 && f.y == CHAOS_DISPLAY_HEIGHT/2);
+  assert(live(CUBE_GRID_RESET,0,0,0,NULL)==2);
+  assert(live(CUBE_GRID_FRAME,8,39,0,&f) && f.visible);
+  assert(!event(1, 15) && flags == 7);
   assert(!event(1, 14) && flags == 9 && saved[GRID] == 9 && saved[LAST_GRID] == 7);
   check_rows();
   assert(live(CUBE_GRID_FRAME, 0, 0, 0, &f) && f.visible);
@@ -402,5 +412,7 @@ int main(void) {
   saved_size = sizeof saved;
   assert(!activate(h) && flags == 9 && !stop());
   saved[GRID] = 10;
+  assert(!activate(h) && flags == 10 && !stop());
+  saved[GRID] = 11;
   assert(activate(h) == -22 && !live && !attached);
 }

@@ -29,7 +29,7 @@ enum {
   BLUE,           /* 9  背景染色 B    (0-255) */
   TINT,           /* 10 背景染色比例  (0-100) */
   PERIOD,         /* 11 背景采集间隔  (100-5000 ms) */
-  GRID,           /* 12 启动器布局    (0-9) */
+  GRID,           /* 12 启动器布局    (0-10) */
   NOTICE,         /* 13 通知区域开关 */
   CONTROL,        /* 14 控制中心区域开关 */
   WIDGET,         /* 15 小部件区域开关 */
@@ -50,9 +50,9 @@ enum {
   COUNT
 };
 
-enum { GRID_CLOUD = 8, GRID_VERTICAL = 9 };
+enum { GRID_CLOUD = 8, GRID_VERTICAL = 9, GRID_DYNAMIC = 10 };
 static int honeycomb(uint16_t grid) {
-  return grid == GRID_CLOUD || grid == GRID_VERTICAL;
+  return grid == GRID_CLOUD || grid == GRID_VERTICAL || grid == GRID_DYNAMIC;
 }
 
 static const uint16_t defaults[COUNT] = {
@@ -60,7 +60,7 @@ static const uint16_t defaults[COUNT] = {
     1, 0, 0,  12, 31,  75,  38,  75, 100, 0,  0, 0,   0, 500, 7};
 /* STYLE: 0=官方 1=模糊 2=s541同款按钮（bit7→Core controls::selector） */
 static const uint16_t limits[COUNT] = {
-    3, 1, 40, 200, 100, 200, 200, 255, 255, 255, 100, 5000, GRID_VERTICAL, 1, 1,
+    3, 1, 40, 200, 100, 200, 200, 255, 255, 255, 100, 5000, GRID_DYNAMIC, 1, 1,
     1, 1, 2,  40,  200, 100, 100, 200, 200, 255, 255, 255,  100, 5000, 7};
 static uint16_t cfg[COUNT];
 
@@ -75,6 +75,8 @@ extern void    appearance_curves(uint32_t, float *);
 extern uint32_t appearance_camera(uint32_t, uint32_t, int32_t, int32_t,
                                   cube_grid_frame *);
 
+extern uint32_t appearance_dynamic_camera(uint32_t, uint32_t, int32_t, int32_t,
+                                          cube_grid_frame *);
 extern uint32_t appearance_vertical_camera(uint32_t, uint32_t, int32_t, int32_t,
                                            cube_grid_frame *);
 
@@ -117,6 +119,7 @@ static const struct {
   uint8_t action, value;
 } effects[] = {
     {"蜂窝视图", 10, GRID_CLOUD}, {"OS26蜂窝", 14, GRID_VERTICAL},
+    {"OS27蜂窝", 15, GRID_DYNAMIC},
 #if CHAOS_DISPLAY_WIDTH == 432
     {"边缘缩放", 11, 1}, {"动态排距", 12, 2}, {"边缘内缩", 13, 4},
 #else
@@ -200,6 +203,8 @@ static int release_grid(void) {
   return grid_host->grid(host->owner, NULL, NULL);
 }
 static int set_grid(uint16_t mask) {
+  if (mask == GRID_DYNAMIC)
+    return grid_host->grid(host->owner, NULL, appearance_dynamic_camera);
   if (mask == GRID_VERTICAL)
     return grid_host->grid(host->owner, NULL, appearance_vertical_camera);
   if (mask == GRID_CLOUD)
@@ -320,7 +325,7 @@ static int32_t activate(const cube_host_v1 *h) {
     migrate(h->owner, n);
 
   if (n < 60) {
-    if (cfg[GRID] == GRID_VERTICAL) return -22;
+    if (cfg[GRID] >= GRID_VERTICAL) return -22;
     if (!honeycomb(cfg[GRID]))
       cfg[LAST_GRID] = cfg[GRID];
     else if (grid_host->legacy_slot && grid_host->legacy_slot(h->owner, 1, raw, 1) == 1 && raw[0] < 8)
