@@ -2,9 +2,9 @@
 //! Vertical all-apps view. Coordinates are local to the native launcher.
 use crate::honeycomb_layout::{Frame, Point, Route, HEIGHT, MAX_ICONS, WIDTH};
 
-const PITCH: i32 = WIDTH / 4;
-const STEP: i32 = (PITCH * 866 + 500) / 1000;
-const INSET: i32 = PITCH * 3 / 5;
+const PITCH: i32 = WIDTH * 26 / 100;
+const STEP: i32 = (PITCH * 960 + 500) / 1000;
+const INSET: i32 = PITCH * 2 / 3;
 const LIMIT: i32 = WIDTH * 13 / 100;
 const UNIT: i32 = 256;
 // Fraction of the released displacement at each 16 ms animation tick.
@@ -111,13 +111,13 @@ impl VerticalHoneycomb {
             };
         }
         let dx = (2 * (index - first) as i32 + 1 - columns as i32) * PITCH / 2 + self.shift;
-        // Compress the outer columns continuously. Keep the central pair a
-        // full pitch apart and move the outer pair from ±1.5 to ±1.36 pitches.
+        // Maintain nearly full-size outer columns. Compress spacing only
+        // past the central pair, then roll off faster beyond the bezel.
         let outside = (dx.abs() - PITCH / 2).max(0);
-        let x = WIDTH / 2 + dx - dx.signum() * (outside * outside / (7 * PITCH));
-        let side = (dx * dx) / (8 * PITCH);
-        let rim = (PITCH - edge).max(0);
-        let diameter = (PITCH * 9 / 10 - side - rim * rim * 3 / (4 * PITCH)).max(PITCH / 8);
+        let x = WIDTH / 2 + dx - dx.signum() * (outside * outside / (18 * PITCH));
+        let side = (dx * dx) / (19 * PITCH);
+        let rim = (PITCH * 4 / 5 - edge).max(0);
+        let diameter = (PITCH * 97 / 100 - side - rim * rim * 3 / (2 * PITCH)).max(PITCH / 8);
         Frame {
             x,
             y,
@@ -285,6 +285,9 @@ mod tests {
         }
         assert_eq!(c.frame(1).x, WIDTH / 2);
         assert!(c.frame(3).diameter < c.frame(4).diameter);
+        assert!(c.frame(3).diameter >= WIDTH * 21 / 100);
+        assert!(c.frame(3).x >= c.frame(3).diameter / 2);
+        assert!(c.frame(8).diameter >= WIDTH * 24 / 100);
         assert!(c.frame(1).diameter < c.frame(8).diameter);
         let mut reached = [false; MAX_ICONS];
         c.press_at(CENTER);
