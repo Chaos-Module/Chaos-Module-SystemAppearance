@@ -67,7 +67,7 @@ static int32_t register_grid(uint32_t owner, const float *tables,
             (tables[1] == 54.f ? 0 : 4);
   } else
     flags = model == appearance_vertical_camera ? 9 : model ? 8 : STOCK;
-  if (model) assert(model(CUBE_GRID_RESET, 0, 0, 0, NULL));
+  if (model) assert(model(CUBE_GRID_RESET, 0, 0, 0, NULL) == (flags == 9 ? 2u : 1u));
   return 0;
 }
 static int32_t legacy(uint32_t o, uint32_t slot, uint8_t *v, uint32_t n) {

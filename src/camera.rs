@@ -69,6 +69,7 @@ unsafe fn dispatch(vertical: bool, op: u32, n: u32, x: i32, y: i32, data: *mut C
                 *cloud = Camera::new();
             }
             r.cancel();
+            return if vertical { 2 } else { 1 };
         }
         1 => camera!(press_at(point)),
         2 if i <= MAX_ICONS => return camera!(drag(point, i)) as u32,
