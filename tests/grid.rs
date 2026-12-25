@@ -604,3 +604,7 @@ fn four_columns_follow_each_switch_without_touching_the_next_plane() {
         }
     }
 }
+
+use layout as honeycomb_layout;
+#[path = "../src/vertical_honeycomb.rs"]
+mod vertical_honeycomb;
