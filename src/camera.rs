@@ -4,6 +4,8 @@
 
 use crate::honeycomb_layout::{Camera, Frame, Point, ReturnAnimation, Route, MAX_ICONS};
 
+use crate::vertical_honeycomb::VerticalHoneycomb;
+
 #[repr(C)]
 pub struct Cell {
     x: i32,
@@ -13,10 +15,12 @@ pub struct Cell {
 }
 struct State {
     camera: Camera,
+    vertical: VerticalHoneycomb,
     animation: ReturnAnimation,
 }
 static mut STATE: State = State {
     camera: Camera::new(),
+    vertical: VerticalHoneycomb::new(),
     animation: ReturnAnimation::new(),
 };
 
@@ -30,32 +34,68 @@ pub unsafe extern "C" fn appearance_camera(
     y: i32,
     data: *mut Cell,
 ) -> u32 {
+    dispatch(false, op, n, x, y, data)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn appearance_vertical_camera(
+    op: u32,
+    n: u32,
+    x: i32,
+    y: i32,
+    data: *mut Cell,
+) -> u32 {
+    dispatch(true, op, n, x, y, data)
+}
+
+// The mutually exclusive layouts share the native editor's one frame buffer.
+unsafe fn dispatch(vertical: bool, op: u32, n: u32, x: i32, y: i32, data: *mut Cell) -> u32 {
     let state = &mut *core::ptr::addr_of_mut!(STATE);
-    let c = &mut state.camera;
+    let cloud = &mut state.camera;
+    let strip = &mut state.vertical;
     let r = &mut state.animation;
     let i = n as usize;
     let point = Point { x, y };
+    macro_rules! camera {
+        ($method:ident($($arg:expr),*)) => {
+            if vertical { strip.$method($($arg),*) } else { cloud.$method($($arg),*) }
+        };
+    }
     match op {
         0 => {
-            *c = Camera::new();
+            if vertical {
+                *strip = VerticalHoneycomb::new();
+            } else {
+                *cloud = Camera::new();
+            }
             r.cancel();
         }
-        1 => c.press_at(point),
-        2 if i <= MAX_ICONS => return c.drag(point, i) as u32,
-        3 => c.release(),
-        4 => c.cancel(),
-        5 => return c.can_click() as u32,
-        6 if i <= MAX_ICONS => return c.tick(i) as u32,
-        7 => return c.moving() as u32,
+        1 => camera!(press_at(point)),
+        2 if i <= MAX_ICONS => return camera!(drag(point, i)) as u32,
+        3 => camera!(release()),
+        4 if vertical => return 1 + strip.cancel() as u32,
+        4 => cloud.cancel(),
+        5 => return camera!(can_click()) as u32,
+        6 if i <= MAX_ICONS => return camera!(tick(i)) as u32,
+        7 => return camera!(moving()) as u32,
         8 => {
-            return match c.route() {
+            return match camera!(route()) {
                 Route::Cloud => 0,
                 Route::Horizontal => 1,
                 Route::Vertical => 2,
             }
         }
         9 if i < MAX_ICONS && !data.is_null() => {
-            let f = r.frame(i, c.frame(i));
+            if vertical {
+                if x == 0 {
+                    strip.ensure_count();
+                } else if x > i as i32 && x <= MAX_ICONS as i32 {
+                    strip.resize(x as usize);
+                } else {
+                    return 0;
+                }
+            }
+            let f = r.frame(i, camera!(frame(i)));
             data.write(Cell {
                 x: f.x,
                 y: f.y,

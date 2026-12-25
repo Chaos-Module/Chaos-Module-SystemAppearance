@@ -65,6 +65,12 @@ impl VerticalHoneycomb {
 
     // A legacy host first supplies the count on drag or tick. Until then
     // assume full rows, without guessing a short list from the queried index.
+    pub(crate) fn ensure_count(&mut self) {
+        if self.count == 0 {
+            self.resize(MAX_ICONS);
+        }
+    }
+
     pub(crate) fn resize(&mut self, count: usize) {
         let count = count.min(MAX_ICONS);
         if count == self.count {
