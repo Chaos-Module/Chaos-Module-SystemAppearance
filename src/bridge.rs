@@ -15,6 +15,7 @@ mod desktop_scale;
 mod wide_scale;
 mod honeycomb_layout;
 mod vertical_honeycomb;
+mod dynamic_honeycomb;
 mod params;
 mod pixels;
 use pixels::*;
