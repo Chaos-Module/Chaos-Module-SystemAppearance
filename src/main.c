@@ -29,7 +29,7 @@ enum {
   BLUE,           /* 9  背景染色 B    (0-255) */
   TINT,           /* 10 背景染色比例  (0-100) */
   PERIOD,         /* 11 背景采集间隔  (100-5000 ms) */
-  GRID,           /* 12 启动器布局    (0-8) */
+  GRID,           /* 12 启动器布局    (0-9) */
   NOTICE,         /* 13 通知区域开关 */
   CONTROL,        /* 14 控制中心区域开关 */
   WIDGET,         /* 15 小部件区域开关 */
@@ -50,12 +50,17 @@ enum {
   COUNT
 };
 
+enum { GRID_CLOUD = 8, GRID_VERTICAL = 9 };
+static int honeycomb(uint16_t grid) {
+  return grid == GRID_CLOUD || grid == GRID_VERTICAL;
+}
+
 static const uint16_t defaults[COUNT] = {
     0, 1, 12, 70, 100, 100, 100, 0,  0,   0,  0, 500, 7, 1, 1,
     1, 0, 0,  12, 31,  75,  38,  75, 100, 0,  0, 0,   0, 500, 7};
 /* STYLE: 0=官方 1=模糊 2=s541同款按钮（bit7→Core controls::selector） */
 static const uint16_t limits[COUNT] = {
-    3, 1, 40, 200, 100, 200, 200, 255, 255, 255, 100, 5000, 8, 1, 1,
+    3, 1, 40, 200, 100, 200, 200, 255, 255, 255, 100, 5000, GRID_VERTICAL, 1, 1,
     1, 1, 2,  40,  200, 100, 100, 200, 200, 255, 255, 255,  100, 5000, 7};
 static uint16_t cfg[COUNT];
 
@@ -69,6 +74,9 @@ extern int32_t appearance_import_glass(const uint8_t *, uint32_t, uint16_t *);
 extern void    appearance_curves(uint32_t, float *);
 extern uint32_t appearance_camera(uint32_t, uint32_t, int32_t, int32_t,
                                   cube_grid_frame *);
+
+extern uint32_t appearance_vertical_camera(uint32_t, uint32_t, int32_t, int32_t,
+                                           cube_grid_frame *);
 
 static int32_t filter(uint8_t *pixels, uint32_t w, uint32_t h) {
   return appearance_filter(pixels, w, h, cfg);
@@ -99,18 +107,39 @@ _Static_assert(ZONES == sizeof(zone_fields) / sizeof(*zone_fields), "zone map");
  * Selecting either custom control needs the stock layout button anchor. */
 static void select_style(uint16_t style) {
   cfg[STYLE] = style;
-  if (style && cfg[GRID] == 8)
+  if (style && honeycomb(cfg[GRID]))
     cfg[GRID] = cfg[LAST_GRID];
 }
 
 /* 应用列表效果选项（启动器布局） */
+static const struct {
+  const char *name;
+  uint8_t action, value;
+} effects[] = {
+    {"蜂窝视图", 10, GRID_CLOUD}, {"OS26蜂窝", 14, GRID_VERTICAL},
 #if CHAOS_DISPLAY_WIDTH == 432
-static const char *const effects[] = {"蜂窝视图", "边缘缩放", "动态排距", "边缘内缩"};
+    {"边缘缩放", 11, 1}, {"动态排距", 12, 2}, {"边缘内缩", 13, 4},
 #else
-static const char *const effects[] = {"蜂窝视图", "缩放同RW6", "排距同RW6",
-                                      "内缩同RW6"};
+    {"缩放同RW6", 11, 1}, {"排距同RW6", 12, 2}, {"内缩同RW6", 13, 4},
 #endif
-static const uint8_t grid_bits[] = {8, 1, 2, 4};
+};
+enum { EFFECTS = sizeof effects / sizeof *effects };
+
+static int toggle_grid(uint32_t action) {
+  for (unsigned i = 0; i < EFFECTS; i++) {
+    if (effects[i].action != action) continue;
+    uint16_t value = effects[i].value;
+    uint16_t grid = cfg[GRID];
+    if (honeycomb(value)) {
+      if (!honeycomb(grid)) cfg[LAST_GRID] = grid;
+      cfg[GRID] = grid != value ? value : (value == GRID_CLOUD ? 0 : cfg[LAST_GRID]);
+    } else {
+      cfg[GRID] = honeycomb(grid) ? value : (grid ^ value);
+    }
+    return 0;
+  }
+  return -22;
+}
 
 /* Both modes edit this one list. Field IDs are independent of row order. */
 typedef struct {
@@ -162,7 +191,7 @@ static uint16_t read_grid(uint32_t owner) {
     return 7;
   if (grid_host->legacy_slot(owner, 2, raw, 5) == 5 && raw[0] == 'H' &&
       raw[1] == 'C' && raw[2] == 'B' && raw[3] == '1' && raw[4] == 1)
-    return 8;
+    return GRID_CLOUD;
   if (grid_host->legacy_slot(owner, 1, raw, 1) == 1 && raw[0] <= 7)
     return raw[0];
   return 7;
@@ -171,7 +200,9 @@ static int release_grid(void) {
   return grid_host->grid(host->owner, NULL, NULL);
 }
 static int set_grid(uint16_t mask) {
-  if (mask == 8)
+  if (mask == GRID_VERTICAL)
+    return grid_host->grid(host->owner, NULL, appearance_vertical_camera);
+  if (mask == GRID_CLOUD)
     return grid_host->grid(host->owner, NULL, appearance_camera);
 #if CHAOS_DISPLAY_WIDTH == 432
   /* All three effects already match the stock four-column watch. */
@@ -203,7 +234,7 @@ static int apply(void) {
     flags |= 64;
   if (cfg[GLASS] && (mode == 1 || mode == 2))
     flags |= 16;
-  if (cfg[GRID] != 8) {
+  if (!honeycomb(cfg[GRID])) {
     if (cfg[STYLE] == 1)
       flags |= 32;
     if (cfg[STYLE] == 2)
@@ -289,7 +320,8 @@ static int32_t activate(const cube_host_v1 *h) {
     migrate(h->owner, n);
 
   if (n < 60) {
-    if (cfg[GRID] < 8)
+    if (cfg[GRID] == GRID_VERTICAL) return -22;
+    if (!honeycomb(cfg[GRID]))
       cfg[LAST_GRID] = cfg[GRID];
     else if (grid_host->legacy_slot && grid_host->legacy_slot(h->owner, 1, raw, 1) == 1 && raw[0] < 8)
       cfg[LAST_GRID] = raw[0];
@@ -370,10 +402,13 @@ static int32_t render(uint32_t p, const cube_ui_v1 *u) {
 
   /* ── 页1: 应用列表设置 ──────────────────────────────────────── */
   } else if (p == 1) {
-    for (int i = 0; i < 4; i++)
-      u->row(u->parent, effects[i], NULL, 10 + i,
-             CUBE_ROW_SWITCH | CUBE_ROW_AFTER(8) |
-                 (cfg[GRID] & grid_bits[i] ? CUBE_ROW_CHECKED : 0));
+    for (unsigned i = 0; i < EFFECTS; i++) {
+      uint16_t value = effects[i].value;
+      int checked = honeycomb(value) ? cfg[GRID] == value
+                                     : !honeycomb(cfg[GRID]) && (cfg[GRID] & value);
+      u->row(u->parent, effects[i].name, NULL, effects[i].action,
+             CUBE_ROW_SWITCH | CUBE_ROW_AFTER(8) | (checked ? CUBE_ROW_CHECKED : 0));
+    }
 
   /* ── 页2: 模糊模式 ──────────────────────────────────────────── */
   } else if (p == 2) {
@@ -464,12 +499,8 @@ static int32_t event(uint32_t p, uint32_t action) {
   for (int j = 0; j < COUNT; j++) old[j] = cfg[j];
 
   /* 页1: 应用列表（启动器布局） */
-  if (p == 1 && action >= 10 && action <= 13) {
-    uint16_t bit = grid_bits[action - 10];
-    if (bit == 8 && cfg[GRID] < 8) cfg[LAST_GRID] = cfg[GRID];
-    cfg[GRID] = bit == 8
-        ? (cfg[GRID] == 8 ? 0 : 8)
-        : (uint16_t)((cfg[GRID] & 7) ^ bit);
+  if (p == 1) {
+    if (toggle_grid(action)) return -22;
 
   /* 页2: 模糊模式 */
   } else if (p == 2 && action >= 10 && action <= 13) {
@@ -519,7 +550,7 @@ static int32_t event(uint32_t p, uint32_t action) {
   if (!failed) {
     int changed  = old[GRID] != cfg[GRID];
     int rc       = changed ? set_grid(cfg[GRID]) : 0;
-    int repaint = p != 1 || ((old[GRID] == 8) != (cfg[GRID] == 8) && cfg[STYLE]);
+    int repaint = p != 1 || (honeycomb(old[GRID]) != honeycomb(cfg[GRID]) && cfg[STYLE]);
     int applied  = !rc && (!repaint || !apply());
     if (!applied ||
         storage.write_config(host->owner, (const uint8_t *)cfg, sizeof cfg)) {

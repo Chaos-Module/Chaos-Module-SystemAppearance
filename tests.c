@@ -66,7 +66,8 @@ static int32_t register_grid(uint32_t owner, const float *tables,
     flags = (tables[85] == 256.0f ? 0 : 1) | (tables[43] == -46.0f ? 0 : 2) |
             (tables[1] == 54.f ? 0 : 4);
   } else
-    flags = model ? 8 : STOCK;
+    flags = model == appearance_vertical_camera ? 9 : model ? 8 : STOCK;
+  if (model) assert(model(CUBE_GRID_RESET, 0, 0, 0, NULL));
   return 0;
 }
 static int32_t legacy(uint32_t o, uint32_t slot, uint8_t *v, uint32_t n) {
@@ -103,9 +104,12 @@ static unsigned rows;
 static uint32_t row(uint32_t parent, const char *name, const char *value,
                     uint32_t action, uint32_t style) {
   (void)parent;
-  assert(rows < 4 && action == 10 + rows && name == effects[rows] && !value);
+  static const unsigned actions[] = {10, 14, 11, 12, 13};
+  assert(rows < 5 && action == actions[rows] && name && !value);
+  if (rows == 1) assert(!strcmp(name, "OS26蜂窝"));
+  int checked = rows < 2 ? flags == 8 + (int)rows : flags < 8 && (flags & (1 << (rows - 2)));
   assert(style == (CUBE_ROW_SWITCH | CUBE_ROW_AFTER(8) |
-                   ((flags & grid_bits[rows]) ? CUBE_ROW_CHECKED : 0)));
+                   (checked ? CUBE_ROW_CHECKED : 0)));
   rows++;
   return 1;
 }
@@ -122,7 +126,7 @@ static void check_rows(void) {
   u->row = row;
   ((cube_page_layout_ui_v1 *)(void *)u)->configure_page = layout;
   rows = 0;
-  assert(!render(1, u) && rows == 4);
+  assert(!render(1, u) && rows == 5);
 }
 static void redraw(uint32_t owner) { assert(owner == 33); }
 static unsigned opened;
@@ -225,7 +229,36 @@ int main(void) {
   denied = 1;
   assert(!event(1, 12) && failed && flags == 7 && cfg[GRID] == 7);
   denied = 0;
-  assert(event(1, 14) < 0);
+  assert(event(1, 15) < 0);
+  assert(!event(1, 14) && flags == 9 && saved[GRID] == 9 && saved[LAST_GRID] == 7);
+  check_rows();
+  assert(live(CUBE_GRID_FRAME, 0, 0, 0, &f) && f.visible);
+  assert(live(CUBE_GRID_FRAME, 7, 8, 0, &f) && f.x == CHAOS_DISPLAY_WIDTH / 2);
+  assert(!live(CUBE_GRID_FRAME, 7, 7, 0, &f));
+  assert(!live(CUBE_GRID_FRAME, 0, 129, 0, &f));
+  assert(!live(CUBE_GRID_FRAME, 128, 0, 0, &f));
+  live(CUBE_GRID_PRESS, 0, f.x, f.y, NULL);
+  assert(live(CUBE_GRID_CLICKABLE, 0, 0, 0, NULL));
+  assert(live(CUBE_GRID_DRAG, 8, 60, 0, NULL));
+  assert(!live(CUBE_GRID_CLICKABLE, 0, 0, 0, NULL));
+  assert(live(CUBE_GRID_CANCEL, 0, 0, 0, NULL) == 2);
+  assert(!live(CUBE_GRID_MOVING, 0, 0, 0, NULL));
+  cube_grid_frame start = {90, 90, 30, 1};
+  live(CUBE_GRID_RETURN_FROM, 0, 0, 0, &start);
+  live(CUBE_GRID_RETURN_BEGIN, 5, 8, 0, NULL);
+  assert(live(CUBE_GRID_FRAME, 0, 8, 0, &f) && f.x == 90 && f.y == 90);
+  assert(live(CUBE_GRID_RETURN_TICK, 245, 0, 0, NULL));
+  assert(!live(CUBE_GRID_RETURN_ACTIVE, 0, 0, 0, NULL));
+  assert(live(CUBE_GRID_FRAME, 0, 8, 0, &f) && f.y != 90);
+  fail_save = 1;
+  assert(!event(1, 10) && failed && flags == 9 && cfg[GRID] == 9);
+  fail_save = 0;
+  assert(!event(1, 10) && flags == 8 && saved[LAST_GRID] == 7);
+  check_rows();
+  assert(!event(1, 14) && flags == 9);
+  assert(!event(1, 14) && flags == 7 && !live);
+  assert(!event(1, 14) && !event(1, 12) && flags == 2);
+  assert(!event(1, 11) && !event(1, 13) && flags == 7);
   assert(!event(2, 11) && attached && interval == 500);
   static uint8_t pixels[SAMPLE_W * SAMPLE_H * 4];
   assert(attached(pixels, SAMPLE_W, SAMPLE_H + 1) < 0);
@@ -239,7 +272,10 @@ int main(void) {
   assert(!event(3, 23) && areas == 31 && glass_filter);
   assert(!event(3, 25) && cfg[STYLE] == 1 && areas == 63);
   assert(!event(5, 12) && cfg[STYLE] == 2 && areas == (128 | 31));
-  assert(!event(3, 25) && cfg[STYLE] == 1 && areas == 63);
+  assert(!event(1, 14) && flags == 9 && areas == 31);
+  assert(!event(1, 14) && flags == 7 && areas == (128 | 31));
+  assert(!event(1, 14) && flags == 9 && areas == 31);
+  assert(!event(3, 25) && flags == 7 && cfg[STYLE] == 1 && areas == 63);
   assert(!event(3, 25) && !cfg[STYLE] && areas == 31);
   assert(event(3, 26) < 0 && areas == 31);
   assert(!event(1, 10) && live && flags == 8);
@@ -361,5 +397,10 @@ int main(void) {
   assert(!stop() && !activate(h) && !cfg[MODE] && !attached && !glass_filter &&
          !stop());
   saved[GRID] = 9;
+  saved_size = 58;
+  assert(activate(h) == -22 && !live);
+  saved_size = sizeof saved;
+  assert(!activate(h) && flags == 9 && !stop());
+  saved[GRID] = 10;
   assert(activate(h) == -22 && !live && !attached);
 }
