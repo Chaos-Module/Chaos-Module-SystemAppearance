@@ -1,7 +1,7 @@
 schema = 1
 id = "system_appearance"
 name = "系统美化"
-version = "0.9.0"
+version = "0.10.0"
 license = "Apache-2.0"
 entry = "cube_plugin"
 sdk_abi = 1
