@@ -2,7 +2,11 @@ schema = 1
 resources = ["assets/chaos.dgf", "assets/dark-potato.bin", "assets/dark-icon.bin"]
 source = "src/main.c"
 rust_model = "src/bridge.rs"
-targets = ["p67-3.101.043", "p67-4.103.053", "p65-3.100.031"]
+targets = ["p67-3.101.043", "p67-4.103.053", "p65-3.100.031", "n67-3.1.190"]
 
 [icon]
 shared = "chaos"
+
+[n67]
+source = "src/n67.c"
+name = "页面配色"
